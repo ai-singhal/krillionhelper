@@ -1,19 +1,11 @@
-"""Stream ranked answers for a category prompt from Claude."""
+"""Stream ranked answers for a category prompt from Claude or an OpenAI model."""
 
 import re
 
-import anthropic
-
 from .constraints import failedRules, parseConstraints
-
-try:
-    import httpx2 as httpx  # anthropic >= 1.0
-except ImportError:
-    import httpx
-
-# Keep the HTTPS connection to the API open between prompts (httpx default is 5s),
-# so a new prompt doesn't pay for a fresh TLS handshake.
-KEEPALIVE_SECONDS = 120
+from .providers import (
+    createOpenAiResponse, makeClient, openAiOptions, probeAnthropicAccount, providerFor,
+)
 
 SYSTEM_PROMPT = """You supply answers for Puffer Party, a fast turn-based category game. Players take turns typing an answer to a category prompt such as "Name a fruit" or "Name a body part spelled with three letters". An answer someone already gave can't be used again, so the common answers are gone within a few turns. The player wants answers nobody else in the lobby would think of.
 
@@ -74,29 +66,39 @@ FALLBACK_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2", "
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
-def makeClient():
-    limits = httpx.Limits(max_connections=20, max_keepalive_connections=5, keepalive_expiry=KEEPALIVE_SECONDS)
-    # One retry is enough: a stale answer is worse than a fast error here.
-    return anthropic.Anthropic(
-        max_retries=1,
-        timeout=20.0,
-        http_client=anthropic.DefaultHttpxClient(limits=limits, timeout=20.0),
-    )
+class Usage:
+    def __init__(self, inputTokens, outputTokens):
+        self.input_tokens = inputTokens
+        self.output_tokens = outputTokens
 
 
 class AnswerGenerator:
     def __init__(self, model, count=20, thinking=False, effort=None, fastMode=False, quiet=False, client=None):
         self.model = model
+        self.provider = providerFor(model)
         self.count = count
         self.thinking = thinking
         self.effort = effort
         self.fastMode = fastMode
         self.quiet = quiet
         self.droppedCount = 0  # lines dropped by the local rule check in the last stream()
-        self.client = client or makeClient()
+        self.lastUsage = None
+        self.probed = False
+        self.client = client or makeClient(self.provider)
 
     def warmUp(self):
-        """Check the key and model ID, and keep the HTTPS connection open. Cheap (no tokens)."""
+        """Keep the HTTPS connection open and check the key and model ID. The first call also sends
+        one tiny paid request: a key can be valid with no credits left, and OpenAI models differ in
+        which options they take, so this finds both out before the first real prompt."""
+        if not self.probed:
+            if self.provider == "openai":
+                options = openAiOptions(self.model, self.effort, self.fastMode)
+                createOpenAiResponse(self.client, self.model, options, input="Reply with OK.", max_output_tokens=16)
+            else:
+                self.client.models.retrieve(self.model)
+                probeAnthropicAccount(self.client)
+            self.probed = True
+            return None
         return self.client.models.retrieve(self.model)
 
     def stream(self, prompt, isCancelled, onFirstToken=None, notes=None):
@@ -104,34 +106,17 @@ class AnswerGenerator:
         rules = parseConstraints(prompt)
         # With a spelling rule we check answers locally, so ask for a few spares.
         requested = self.count + 6 if rules else self.count
-        params = {
-            "model": self.model,
-            "max_tokens": 1024,
-            "system": SYSTEM_PROMPT.format(count=requested),
-            "messages": [{"role": "user", "content": f"{prompt}\n\n{notes}" if notes else prompt}],
-        }
-        off = None if self.thinking else thinkingOff(self.model)
-        if off:
-            params["thinking"] = off
-        else:
-            params["max_tokens"] = 8000  # room for thinking before the answers
-        effort = self.effort or ("low" if self.thinking or not off else None)
-        if effort:
-            params["output_config"] = {"effort": effort}
-        if self.fastMode:
-            params["speed"] = "fast"
+        system = SYSTEM_PROMPT.format(count=requested)
+        user = f"{prompt}\n\n{notes}" if notes else prompt
 
         self.droppedCount = 0
         self.lastUsage = None
         seen = set()
         buffer = ""
         firstToken = True
-        if self.model.startswith(FALLBACK_MODELS):
-            stream = self.client.beta.messages.stream(**params, betas=[FALLBACK_BETA], fallbacks="default")
-        else:
-            stream = self.client.messages.stream(**params)
-        with stream as stream:
-            for text in stream.text_stream:
+        chunks = self._openAiText(system, user) if self.provider == "openai" else self._anthropicText(system, user)
+        try:
+            for text in chunks:
                 if isCancelled():
                     return
                 if firstToken and onFirstToken:
@@ -145,13 +130,66 @@ class AnswerGenerator:
                         yield answer
                         if len(seen) >= self.count:
                             return
-            message = stream.get_final_message()
-        self.lastUsage = message.usage
+        finally:
+            chunks.close()  # closes the HTTP stream when we stop early
         answer = self._accept(buffer, seen, rules)
         if answer and len(seen) <= self.count:
             yield answer
+
+    def _anthropicText(self, system, user):
+        params = {
+            "model": self.model,
+            "max_tokens": 1024,
+            "system": system,
+            "messages": [{"role": "user", "content": user}],
+        }
+        off = None if self.thinking else thinkingOff(self.model)
+        if off:
+            params["thinking"] = off
+        else:
+            params["max_tokens"] = 8000  # room for thinking before the answers
+        effort = self.effort or ("low" if self.thinking or not off else None)
+        if effort:
+            params["output_config"] = {"effort": effort}
+        if self.fastMode:
+            params["speed"] = "fast"
+        if self.model.startswith(FALLBACK_MODELS):
+            stream = self.client.beta.messages.stream(**params, betas=[FALLBACK_BETA], fallbacks="default")
+        else:
+            stream = self.client.messages.stream(**params)
+        with stream as stream:
+            yield from stream.text_stream
+            message = stream.get_final_message()
+        self.lastUsage = message.usage
         if message.stop_reason == "refusal":
             raise AnswerError("Claude declined this prompt")
+
+    def _openAiText(self, system, user):
+        options = openAiOptions(self.model, self.effort or (None if not self.thinking else "low"), self.fastMode)
+        # Reasoning tokens count toward the output limit, so leave room when the model thinks.
+        maxTokens = 1024 if options.get("effort") in (None, "none") else 8000
+        stream = createOpenAiResponse(
+            self.client, self.model, options, instructions=system, input=user, max_output_tokens=maxTokens, stream=True,
+        )
+        refusal = ""
+        with stream:
+            for event in stream:
+                kind = event.type
+                if kind == "response.output_text.delta":
+                    yield event.delta
+                elif kind == "response.refusal.delta":
+                    refusal += event.delta
+                elif kind in ("response.completed", "response.incomplete"):
+                    usage = getattr(event.response, "usage", None)
+                    if usage:
+                        self.lastUsage = Usage(usage.input_tokens, usage.output_tokens)
+                elif kind == "response.failed":
+                    error = getattr(event.response, "error", None)
+                    raise AnswerError(f"{self.model} failed: {getattr(error, 'message', None) or 'unknown error'}")
+                elif kind == "error":
+                    raise AnswerError(f"{self.model} error: {getattr(event, 'message', None) or event}")
+        if refusal:
+            raise AnswerError(f"{self.model} declined this prompt")
 
     def _accept(self, line, seen, rules):
         answer = cleanAnswer(line)
