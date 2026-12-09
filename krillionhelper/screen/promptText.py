@@ -30,6 +30,7 @@ UI_LINE = re.compile(
     re.IGNORECASE,
 )
 MAX_PROMPT_CHARS = 120
+QUOTED = re.compile(r"^\s*[\"“”'‘’]")
 MAX_PROMPT_WORDS = 14  # real category prompts are short; long text is something else on screen
 
 
@@ -68,7 +69,9 @@ def selectPromptLines(lines, headers=(), starters=(), ignore=()):
         starterPattern = "|".join(re.escape(s) for s in sorted(starters, key=len, reverse=True))
         first = next(
             # The starter must open the line: "Game. Name an answer..." is instructions, not a prompt.
-            (line for line in lines if starterPattern and re.match(rf"\W*(?:{starterPattern})\b", _fixStarter(line.text), re.IGNORECASE)),
+            # A quoted prompt ('"Name a car brand"' on Jinxed's summary screen) is a past round, not the live one.
+            (line for line in lines if starterPattern and not QUOTED.match(line.text)
+             and re.match(rf"\W*(?:{starterPattern})\b", _fixStarter(line.text), re.IGNORECASE)),
             None,
         )
         anchor = []
