@@ -34,6 +34,7 @@ TRACK_INTERVAL_SECONDS = 0.3
 DISTILL_EVERY_LABELS = 5
 DISTILL_MIN_SECONDS = 600  # at most one rules rewrite (an Opus call) every 10 minutes
 LATENCY_LOG = PROJECT_DIR / "latency.log"
+ROUND_BREAK_S = 3.0  # this long with no prompt on screen means the round ended
 KEEP_WARM_SECONDS = 30
 
 
@@ -704,6 +705,8 @@ class TriviaApp:
         readings = []  # recent OCR reads of the prompt; a prompt is used once two of them agree
         lastReading = None
         seenAt = {}  # prompt (coreKey) -> capture time it was first read
+        lastPromptAt = 0.0  # capture time of the last read that had a prompt
+        newRound = True  # no prompt on screen for a while: the next one starts a round
         try:
             while not self.stopEvent.is_set():
                 try:
@@ -733,14 +736,20 @@ class TriviaApp:
                     readings = (readings + [lastReading])[-4:]
                     if not any(readings):
                         readings = []
+                    if lastReading:
+                        if frame.capturedAt - lastPromptAt > ROUND_BREAK_S:
+                            newRound = True
+                        lastPromptAt = frame.capturedAt
                     # Animated pixel fonts make single reads unreliable ("Name a part" for "Name a part
                     # of the face"), so wait until two reads agree, and only ever move to a fuller read.
                     prompt = stablePrompt(readings)
-                    if prompt and self._isNewPrompt(prompt):
-                        self.lastOcrPrompt = prompt
-                        self.submitPrompt(
-                            prompt, "ocr", {"changedAt": seenAt.get(coreKey(prompt), frame.capturedAt), "ocrDoneAt": ocrDoneAt}
-                        )
+                    if prompt:
+                        if self._isNewPrompt(prompt, newRound):
+                            self.lastOcrPrompt = prompt
+                            self.submitPrompt(
+                                prompt, "ocr", {"changedAt": seenAt.get(coreKey(prompt), frame.capturedAt), "ocrDoneAt": ocrDoneAt}
+                            )
+                        newRound = False
                     if len(seenAt) > 50:
                         seenAt.clear()
                     lastError = None
@@ -758,14 +767,22 @@ class TriviaApp:
             if watcher:
                 watcher.close()
 
-    def _isNewPrompt(self, prompt):
-        if isSamePrompt(self.lastOcrPrompt, prompt):
+    def _isNewPrompt(self, prompt, newRound=False):
+        """Within a round, shorter or garbled reads of the prompt on screen are the same prompt. After a
+        break with no prompt on screen, only the identical prompt is: a new round's "Name a superhero"
+        is not last round's "Name a superhero named after an animal"."""
+        same = sameWords if newRound else isSamePrompt
+        if same(self.lastOcrPrompt, prompt):
             return False
-        if isSamePrompt(self.state["prompt"], prompt):
+        if same(self.state["prompt"], prompt):
             # Already showing it (typed manually, or same as last round).
             self.lastOcrPrompt = prompt
             return False
         return True
+
+
+def sameWords(a, b):
+    return bool(a and b) and coreKey(a) == coreKey(b)
 
 
 DISTILL_SYSTEM = """You study the answer checker of a category word game (Puffer Party). Players take turns typing an answer to a prompt like "Name a fruit"; the checker accepts or rejects each answer, and an answer can't be reused.

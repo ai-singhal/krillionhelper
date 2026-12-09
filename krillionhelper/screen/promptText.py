@@ -26,7 +26,7 @@ TRAILING_NOISE = re.compile(
 # Jinxed: toasts like "You jinxed • Juanchito on Black Canary", and round banners.
 UI_LINE = re.compile(
     r"^\W*\S{1,3}?\W*\s*\S+\*?\s+[il1|][s5]\.?\s*u[pd]\b|your\s*puffer|type\s*an?\s*answer|\bis\s+up\b"
-    r"|\bjinx|your\s*answer|get\s*ready|time'?s\s*up|tap\s*to\s*skip|next\s*round",
+    r"|\bjinx|your\s*answer|get\s*ready|time'?s\s*up|tap\s*to\s*skip|next\s*round|say\s*something",
     re.IGNORECASE,
 )
 MAX_PROMPT_CHARS = 120
@@ -108,10 +108,23 @@ def normalizeOcrText(lines):
     text = re.sub(r"(?<![A-Za-z])\|(?![A-Za-z])", "I", text)  # lone pipe -> I
     text = re.sub(r"(?<=[A-Za-z])\||\|(?=[A-Za-z])", "l", text)  # pipe inside word -> l
     text = re.sub(r"\b[A-Za-z]*[015][A-Za-z015]*\b", _fixDigitsInWord, text)
+    text = COUNT_LOOKALIKE.sub(_fixCount, text)
     text = re.sub(r"\s+([,.!?;:])", r"\1", text)
     text = re.sub(r"([!?,;:])\1+", r"\1", text)
     text = re.sub(r"\s+", " ", text)
     return text.strip(EDGE_JUNK + ".")
+
+
+# "the ZO most populous" is "the 20 most populous": a count read as look-alike capitals.
+COUNT_LOOKALIKE = re.compile(r"\b(the|top|first|last)\s+([ZOISBl0-9]*[ZOISBl][ZOISBl0-9]*)\b(?=\s+[a-z])")
+COUNT_DIGITS = str.maketrans("ZOISBl", "201581")
+
+
+def _fixCount(match):
+    lead, count = match.groups()
+    if not 2 <= len(count) <= 3 or not re.search(r"[0-9O]", count):
+        return match.group(0)
+    return f"{lead} {count.translate(COUNT_DIGITS)}"
 
 
 def _fixDigitsInWord(match):
@@ -216,12 +229,20 @@ def isSamePrompt(a, b):
         return False  # text is still being revealed: "Name a fru" -> "Name a fruit"
     if keyA.startswith(keyB):
         return True  # text is fading out or got clipped
+    wordsA, wordsB = keyA.split(), keyB.split()
+    if 2 <= len(wordsB) < len(wordsA) and wordsA[0] == wordsB[0] and _wordsWithin(wordsB, wordsA):
+        return True  # a line of a wrapped prompt was missed: "Name you in another language"
     if SequenceMatcher(None, keyA, keyB).ratio() >= 0.92:
         return True
-    wordsA, wordsB = keyA.split(), keyB.split()
     if len(wordsA) != len(wordsB):
         return False
     return all(wa == wb or SequenceMatcher(None, wa, wb).ratio() >= 0.75 for wa, wb in zip(wordsA, wordsB))
+
+
+def _wordsWithin(short, full):
+    """Every word of `short` appears in `full`, in order; a word may be cut off ("tha" for "thank")."""
+    rest = iter(full)
+    return all(any(other == word or (len(word) >= 2 and other.startswith(word)) for other in rest) for word in short)
 
 
 def isNearDuplicate(answer, existing):

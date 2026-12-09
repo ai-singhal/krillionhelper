@@ -222,6 +222,7 @@ def test_jinxed_toast_under_the_prompt_is_not_part_of_it():
         OcrLine("Name superhero named", 30, 180, 90),
         OcrLine("after an animal", 30, 218, 92),
         OcrLine("You jinxed • Juanchito on Black Canary", 28, 256, 95),
+        OcrLine("Say something...", 26, 292, 90),
     ]
     selected = selectPromptLines(lines, DEFAULTS["promptHeaders"], STARTERS, DEFAULTS["ignoreText"])
     assert extractPrompt(normalizeOcrText(selected), STARTERS) == "Name superhero named after an animal"
@@ -232,3 +233,22 @@ def test_quoted_past_prompts_on_the_summary_screen_are_ignored():
 
     lines = [OcrLine('"Name a country"', 20, 300, 100), OcrLine("Next game in 2s", 14, 340, 100)]
     assert selectPromptLines(lines, DEFAULTS["promptHeaders"], STARTERS, DEFAULTS["ignoreText"]) == []
+
+
+def test_a_read_missing_a_line_of_a_wrapped_prompt_is_the_same_prompt():
+    full = "Name a way to say thank you in another language (gracias...)"
+    assert isSamePrompt(full, "Name you in another language (gracias...)")
+    assert isSamePrompt(full, "Name way to you in another language (gracias...)")
+    assert isSamePrompt(full, "Name say tha another")
+    assert not isSamePrompt("Name you in another language (gracias...)", full)  # the fuller read wins
+    assert not isSamePrompt(full, "Name a way to say goodbye")
+
+
+def test_counts_read_as_letters_become_numbers():
+    assert normalizeOcrText(["Name one of the ZO most populous countries in Europe (2023)"]) == (
+        "Name one of the 20 most populous countries in Europe (2023)"
+    )
+    assert normalizeOcrText(["Name one of the top lO largest cities"]) == "Name one of the top 10 largest cities"
+    assert normalizeOcrText(["Name the SO rich"]) == "Name the 50 rich"
+    assert normalizeOcrText(["Name a US state"]) == "Name a US state"
+    assert normalizeOcrText(["Name the BIG apple"]) == "Name the BIG apple"
