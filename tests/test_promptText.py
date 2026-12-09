@@ -215,7 +215,7 @@ def test_stable_prompt_waits_for_two_agreeing_reads_and_prefers_the_fullest():
 
 
 def test_jinxed_toast_under_the_prompt_is_not_part_of_it():
-    from krillionhelper.ocr.line import OcrLine
+    from krillionhelper.screen.ocr.line import OcrLine
 
     lines = [
         OcrLine("ROUND 3 OF 5 • COMICS & SUPERHEROES • CURSED", 13, 158, 217),
@@ -228,7 +228,7 @@ def test_jinxed_toast_under_the_prompt_is_not_part_of_it():
 
 
 def test_quoted_past_prompts_on_the_summary_screen_are_ignored():
-    from krillionhelper.ocr.line import OcrLine
+    from krillionhelper.screen.ocr.line import OcrLine
 
     lines = [OcrLine('"Name a country"', 20, 300, 100), OcrLine("Next game in 2s", 14, 340, 100)]
     assert selectPromptLines(lines, DEFAULTS["promptHeaders"], STARTERS, DEFAULTS["ignoreText"]) == []

@@ -82,7 +82,7 @@ def main():
     app.start(watch=not args.no_watch)
     print(f"Answers page: {url}  (Ctrl+C to quit)", flush=True)
     if not cfg.get("region") and not args.no_watch:
-        print("No screen region yet: click 'Select region' on the page.", flush=True)
+        print("No screen region yet: click Areas on the page and pick the prompt area.", flush=True)
     if not args.no_open:
         webbrowser.open(openUrl)
     try:
