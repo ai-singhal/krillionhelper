@@ -3,7 +3,7 @@
 Speed: time from sending the request to the first usable answer line (what the page shows first),
 and to the last line. Add ~0.2s for capture + OCR to get screen-to-answer time.
 Correctness: every shown answer is graded by a strong judge model.
-Rarity: mean word-frequency rarity (0 common .. 4 rare, see krillionhelper/rarity.py) of the first
+Rarity: mean word-frequency rarity (0 common .. 4 rare, see krillionhelper/answers/rarity.py) of the first
 10 answers, which are the ones the player actually uses.
 
 Usage:
@@ -23,9 +23,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from krillionhelper.__main__ import loadDotEnv  # noqa: E402
-from krillionhelper.answers import AnswerGenerator  # noqa: E402
-from krillionhelper.providers import Clients, createOpenAiResponse, isApiError, openAiOptions, providerFor  # noqa: E402
-from krillionhelper.rarity import frequencyRarity  # noqa: E402
+from krillionhelper.answers.generator import AnswerGenerator  # noqa: E402
+from krillionhelper.answers.providers import Clients, createOpenAiResponse, isApiError, openAiOptions, providerFor  # noqa: E402
+from krillionhelper.answers.rarity import frequencyRarity  # noqa: E402
 
 CONFIGS = {
     "anthropic": [

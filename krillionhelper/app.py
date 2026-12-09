@@ -8,24 +8,24 @@ import traceback
 import mss
 import mss.tools
 
-from .answers import AnswerError, AnswerGenerator
-from .providers import (
+from .answers.cache import AnswerCache
+from .answers.constraints import failedRules, parseConstraints
+from .answers.dailySheet import DailySheet, tieredAnswers
+from .answers.generator import AnswerError, AnswerGenerator
+from .answers.jevRanker import JevRanker, rankKey
+from .answers.providers import (
     NAMES, Clients, completeText, describeApiError, errorProvider, hasKey, isAccountError, isApiError,
     otherProvider, providerFor,
 )
-from .constraints import failedRules, parseConstraints
-from .jev import JevRanker, rankKey
-from .lookup import DailySheet, tieredAnswers
-from .colors import inkColor
-from .rarity import frequencyRarity
-from .cache import AnswerCache
-from .capture import RegionWatcher, ScreencaptureGrabber, useScreencapture
+from .answers.rarity import frequencyRarity
 from .config import DEFAULT_CONFIG_PATH, PROJECT_DIR, modelsFor, pickProvider, saveConfig
-from .ocr import createOcrEngine
-from .textnorm import (
+from .game.colors import inkColor
+from .game.tracker import GameTracker, normalizeGuess
+from .screen.capture import RegionWatcher, ScreencaptureGrabber, useScreencapture
+from .screen.ocr import createOcrEngine
+from .screen.promptText import (
     extractPrompt, isNearDuplicate, isSamePrompt, normalizeOcrText, promptKey, selectPromptLines, stablePrompt,
 )
-from .tracker import GameTracker, normalizeGuess
 
 CACHE_PATH = PROJECT_DIR / "answers.sqlite3"
 GAME_DB_PATH = PROJECT_DIR / "game.sqlite3"

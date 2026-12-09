@@ -15,7 +15,7 @@ import time
 from difflib import SequenceMatcher
 
 from .providers import completeText
-from .textnorm import promptKey
+from ..screen.promptText import promptKey
 
 TIERS = [("krillion", "ONE IN A KRILLION"), ("deepCut", "DEEP CUT"), ("rare", "RARE"), ("schooler", "SCHOOLER")]
 SYSTEM = "You find published answer sheets for the Krillion daily word game (krillion.io). Reply with only one JSON object, no other text."

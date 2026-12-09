@@ -1,6 +1,6 @@
-from krillionhelper.answers import cleanAnswer
+from krillionhelper.answers.generator import cleanAnswer
 from krillionhelper.config import DEFAULTS
-from krillionhelper.textnorm import extractPrompt, isSamePrompt, normalizeOcrText, promptKey, selectPromptLines
+from krillionhelper.screen.promptText import extractPrompt, isSamePrompt, normalizeOcrText, promptKey, selectPromptLines
 
 STARTERS = DEFAULTS["promptStarters"]
 
@@ -54,7 +54,7 @@ def test_clean_answer():
 
 
 def test_prompt_block_from_whole_game_window():
-    from krillionhelper.ocr.line import OcrLine as L
+    from krillionhelper.screen.ocr.line import OcrLine as L
 
     # Real Apple Vision output for the full Puffer Party window at 1x (your screenshot).
     lines = [
@@ -77,7 +77,7 @@ def test_prompt_block_from_whole_game_window():
 
 
 def test_button_level_with_prompt_stays_separate():
-    from krillionhelper.ocr.appleVision import groupIntoLines
+    from krillionhelper.screen.ocr.appleVision import groupIntoLines
 
     pieces = [
         (148.0, 24.0, 144.0, 420.0, "Name a disease that has a"),
@@ -96,7 +96,7 @@ def test_header_prompt_without_starter_word():
 
 
 def test_constraints():
-    from krillionhelper.constraints import failedRules, parseConstraints
+    from krillionhelper.answers.constraints import failedRules, parseConstraints
 
     three = parseConstraints("Name a body part spelled with three letters")
     assert not failedRules("Arm", three) and failedRules("Shin", three)
@@ -125,7 +125,7 @@ def test_ignores_chat_text_from_other_windows():
 
 
 def test_game_instructions_and_own_page_are_not_prompts():
-    from krillionhelper.ocr.line import OcrLine as L
+    from krillionhelper.screen.ocr.line import OcrLine as L
 
     ignore = DEFAULTS["ignoreText"]
     assert selectPromptLines([L("Game. Name an answer and pass the puffer", 20, 100, 50)], ["category"], STARTERS, ignore) == []
@@ -135,7 +135,7 @@ def test_game_instructions_and_own_page_are_not_prompts():
 
 
 def test_turn_lines_are_never_prompts():
-    from krillionhelper.ocr.line import OcrLine as L
+    from krillionhelper.screen.ocr.line import OcrLine as L
 
     for junk in ["Your puffer. type an answer your puffer - type!", "E kiwi* Is up", "A kiwi is up", "kiwi is up..."]:
         lines = [L("CATEGORY 2", 9, 120, 145), L(junk, 24, 148, 145)]
@@ -144,7 +144,7 @@ def test_turn_lines_are_never_prompts():
 
 
 def test_frequency_rarity_orders_common_to_rare():
-    from krillionhelper.rarity import frequencyRarity
+    from krillionhelper.answers.rarity import frequencyRarity
 
     values = [frequencyRarity(w) for w in ["Apple", "Grape", "Kumquat", "Acerola"]]
     assert values == sorted(values) and values[0] < 1 and values[-1] > 3
@@ -152,20 +152,20 @@ def test_frequency_rarity_orders_common_to_rare():
 
 
 def test_near_duplicates_merge():
-    from krillionhelper.textnorm import isNearDuplicate
+    from krillionhelper.screen.promptText import isNearDuplicate
 
     assert isNearDuplicate("hotstenia", ["hofstenia"]) and isNearDuplicate("Nemertean", ["nemertean worm"])
     assert not isNearDuplicate("Cat", ["Bat"]) and not isNearDuplicate("Feijoa", ["Tamarillo"])
 
 
 def test_unknown_words_get_no_rarity_signal():
-    from krillionhelper.rarity import frequencyRarity
+    from krillionhelper.answers.rarity import frequencyRarity
 
     assert frequencyRarity("Hotstenia") is None  # never seen: maybe a typo, not "rarest"
 
 
 def test_jinxed_prompt_keeps_its_small_qualifier_line():
-    from krillionhelper.ocr.line import OcrLine
+    from krillionhelper.screen.ocr.line import OcrLine
 
     # Positions from a real Jinxed round (game window at 1x): header, big pixel-font prompt,
     # small qualifier, timer, answer box, hint and player names.
@@ -184,14 +184,14 @@ def test_jinxed_prompt_keeps_its_small_qualifier_line():
 
 
 def test_small_text_that_is_not_a_qualifier_stays_out():
-    from krillionhelper.ocr.line import OcrLine
+    from krillionhelper.screen.ocr.line import OcrLine
 
     lines = [OcrLine("Name a fruit", 26, 154, 106), OcrLine("Type an answer and hit Brew", 11, 189, 107)]
     assert selectPromptLines(lines, (), STARTERS) == ["Name a fruit"]
 
 
 def test_pixel_font_name_lookalikes_still_count_as_name():
-    from krillionhelper.ocr.line import OcrLine
+    from krillionhelper.screen.ocr.line import OcrLine
 
     # Jinxed, "Name a car brand" in a big pixel font: N read as M or H, "a" lost, wrapped line.
     for misread in ("Mame car", "Hame Car", "Nane car"):
@@ -203,7 +203,7 @@ def test_pixel_font_name_lookalikes_still_count_as_name():
 
 
 def test_stable_prompt_waits_for_two_agreeing_reads_and_prefers_the_fullest():
-    from krillionhelper.textnorm import stablePrompt
+    from krillionhelper.screen.promptText import stablePrompt
 
     assert stablePrompt(["Name a part"]) is None
     assert stablePrompt(["Name a part", None, "Name a part of the face"]) is None

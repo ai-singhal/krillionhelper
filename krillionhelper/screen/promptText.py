@@ -154,7 +154,7 @@ def _lastHeader(text, headers):
     last = None
     for word in headers:
         # Pixel fonts often get the last letter wrong ("CATEGOR ¥"), so it is optional.
-        spaced = r"\s?".join(re.escape(ch) for ch in word[:-1]) + rf"(?:\s?\S)?"
+        spaced = r"\s?".join(re.escape(ch) for ch in word[:-1]) + r"(?:\s?\S)?"
         pattern = rf"\b{spaced}(?=\s|$)\s*[#:]?\s*(?:[0-9]{{1,2}}|[Il|](?=\s|$))?"
         for match in re.finditer(pattern, text, re.IGNORECASE):
             if not last or match.start() > last.start():

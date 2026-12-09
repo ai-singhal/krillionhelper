@@ -50,7 +50,7 @@ def main():
         cfg["provider"] = args.provider
 
     if args.overlay_calibration:
-        from .calibrate import selectRegion
+        from .screen.regionPicker import selectRegion
 
         region = selectRegion()
         if region:
@@ -59,7 +59,7 @@ def main():
             print(f"Saved region {region} to {configPath}", flush=True)
 
     loadDotEnv()
-    from .providers import KEY_NAMES, hasKey, providerFor
+    from .answers.providers import KEY_NAMES, hasKey, providerFor
 
     provider = pickProvider(cfg, hasKey)
     models = modelsFor(cfg, provider)
@@ -71,7 +71,7 @@ def main():
         )
 
     from .app import TriviaApp
-    from .server import Broadcaster, createServer
+    from .web.server import Broadcaster, createServer
 
     broadcaster = Broadcaster()
     app = TriviaApp(cfg, broadcaster.publish, configPath)

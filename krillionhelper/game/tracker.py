@@ -18,7 +18,7 @@ import time
 from difflib import SequenceMatcher
 
 from .colors import DEFAULT_TIER_COLORS, tierForColor
-from .textnorm import promptKey
+from ..screen.promptText import promptKey
 
 IS_UP = re.compile(r"([A-Za-z0-9_.]{2,24})\s+is\s+up\b", re.IGNORECASE)
 YOUR_TURN = re.compile(r"your\s*puffer|type\s*an?\s*answer", re.IGNORECASE)  # the answer box when it's your turn
