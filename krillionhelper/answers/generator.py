@@ -26,7 +26,7 @@ The user may add notes from earlier games: answers already taken this round, ans
 
 Aim for {count}, but quality beats count: stop early rather than add answers you doubt. Never pad the list with answers that break a rule or are a stretch.
 
-The prompt text was read from the screen with OCR, so it may contain a small typo. Answer the category it obviously means.
+The prompt text was read from the screen with OCR, so it may contain a small typo, a dropped word, or a number read as letters ("ZO" for 20). Answer the category it obviously means.
 
 Output one answer per line and nothing else. Every line you write is shown to the player as an answer, so write no reasoning, checks, comments, numbering, bullets, headings or blank lines."""
 
