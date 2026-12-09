@@ -1,3 +1,4 @@
+# Test and tool dependencies. Keep in sync with [project.optional-dependencies] dev in pyproject.toml.
 -r requirements.txt
 pytest
 pyflakes

@@ -1,3 +1,4 @@
+# Runtime dependencies for setup.sh. Keep in sync with [project] dependencies in pyproject.toml.
 anthropic
 # OpenAI models (optional: set OPENAI_API_KEY to use them)
 openai
