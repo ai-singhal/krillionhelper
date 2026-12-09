@@ -109,6 +109,7 @@ def normalizeOcrText(lines):
     text = re.sub(r"(?<=[A-Za-z])\||\|(?=[A-Za-z])", "l", text)  # pipe inside word -> l
     text = re.sub(r"\b[A-Za-z]*[015][A-Za-z015]*\b", _fixDigitsInWord, text)
     text = COUNT_LOOKALIKE.sub(_fixCount, text)
+    text = re.sub(r"(?<=[A-Za-z])- (?=[a-z])", "-", text)  # hyphen split by a line wrap: "three- letter"
     text = re.sub(r"\s+([,.!?;:])", r"\1", text)
     text = re.sub(r"([!?,;:])\1+", r"\1", text)
     text = re.sub(r"\s+", " ", text)

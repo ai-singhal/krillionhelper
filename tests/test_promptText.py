@@ -272,3 +272,12 @@ def test_steady_prompt_switches_only_for_fuller_or_clearly_winning_reads():
     assert not isNew(noisy, mixed)  # two reads alternating: keep what is shown
     assert isNew(noisy, [coreKey(noisy)] * 8 + [coreKey(current)] * 2)  # the screen really changed
     assert isNew("Name a country", [], newRound=True)  # a new round's prompt, even if shorter
+
+
+def test_a_hyphen_split_by_a_line_wrap_is_rejoined():
+    from krillionhelper.answers.constraints import parseConstraints
+
+    prompt = normalizeOcrText(["Name a three-", "letter currency code (USD...)"])
+    assert prompt == "Name a three-letter currency code (USD...)"
+    assert [rule for rule, _ in parseConstraints(prompt)] == ["letters == 3"]
+    assert normalizeOcrText(["Name a word - Jinxed"]) == "Name a word - Jinxed"
