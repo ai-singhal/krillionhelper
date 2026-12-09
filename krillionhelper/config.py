@@ -49,8 +49,9 @@ DEFAULTS = {
     # Extra answers requested so taken or rejected ones can be replaced without asking again.
     "spareAnswers": 10,
     "captureIntervalMs": 300,
-    # macOS: true captures full Retina pixels. 1x read the real game card fine and is faster.
-    "retinaCapture": False,
+    # macOS: true captures full Retina pixels. With the screencapture tool, 2x costs ~60ms more OCR
+    # (~0.2s) and reads pixel fonts more reliably (Jinxed's "20" read as "Z0" at 1x).
+    "retinaCapture": True,
     # Fraction of sampled pixels that must change before OCR runs again.
     "changeThreshold": 0.002,
     # Text after one of these headers is the prompt (Puffer Party shows "CATEGORY 1").

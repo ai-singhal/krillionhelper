@@ -188,3 +188,27 @@ def test_small_text_that_is_not_a_qualifier_stays_out():
 
     lines = [OcrLine("Name a fruit", 26, 154, 106), OcrLine("Type an answer and hit Brew", 11, 189, 107)]
     assert selectPromptLines(lines, (), STARTERS) == ["Name a fruit"]
+
+
+def test_pixel_font_name_lookalikes_still_count_as_name():
+    from krillionhelper.ocr.line import OcrLine
+
+    # Jinxed, "Name a car brand" in a big pixel font: N read as M or H, "a" lost, wrapped line.
+    for misread in ("Mame car", "Hame Car", "Nane car"):
+        lines = [OcrLine("ROUND 2 OF 5 • GENERAL", 13, 158, 217), OcrLine(misread, 30, 180, 90), OcrLine("brand", 30, 218, 92),
+                 OcrLine("Your answer", 16, 290, 100)]
+        selected = selectPromptLines(lines, DEFAULTS["promptHeaders"], STARTERS, DEFAULTS["ignoreText"])
+        assert extractPrompt(normalizeOcrText(selected), STARTERS).lower() == "name car brand"
+    assert prompt(["Game. Name an answer and pass the puffer"]) != "Name. Name an answer and pass the puffer"
+
+
+def test_stable_prompt_waits_for_two_agreeing_reads_and_prefers_the_fullest():
+    from krillionhelper.textnorm import stablePrompt
+
+    assert stablePrompt(["Name a part"]) is None
+    assert stablePrompt(["Name a part", None, "Name a part of the face"]) is None
+    # Jitter in small words and case doesn't break agreement; the fuller read wins.
+    assert stablePrompt(["Name a part", "Name a part", "Name a a part of the face", "Name Part of the face"]) == "Name Part of the face"
+    assert isSamePrompt("Name part of the face", "Name a a part of the face")
+    assert isSamePrompt("Name a part of the face", "Name a part")  # a truncated read never replaces a fuller one
+    assert not isSamePrompt("Name a part", "Name a part of the face")  # but a fuller read replaces a truncated one

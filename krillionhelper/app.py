@@ -19,10 +19,12 @@ from .lookup import DailySheet, tieredAnswers
 from .colors import inkColor
 from .rarity import frequencyRarity
 from .cache import AnswerCache
-from .capture import RegionWatcher
+from .capture import RegionWatcher, ScreencaptureGrabber, useScreencapture
 from .config import DEFAULT_CONFIG_PATH, PROJECT_DIR, modelsFor, pickProvider, saveConfig
 from .ocr import createOcrEngine
-from .textnorm import extractPrompt, isNearDuplicate, isSamePrompt, normalizeOcrText, promptKey, selectPromptLines
+from .textnorm import (
+    extractPrompt, isNearDuplicate, isSamePrompt, normalizeOcrText, promptKey, selectPromptLines, stablePrompt,
+)
 from .tracker import GameTracker, normalizeGuess
 
 CACHE_PATH = PROJECT_DIR / "answers.sqlite3"
@@ -661,8 +663,15 @@ class TriviaApp:
         """Capture every display so the page can show it for drag-selecting the region."""
         with mss.MSS() as sct:
             monitor = sct.monitors[0]
-            shot = sct.grab(monitor)
-            png = mss.tools.to_png(shot.rgb, shot.size)
+            if useScreencapture():  # mss grabs stall ~30s on macOS 26
+                grabber = ScreencaptureGrabber()
+                try:
+                    png = grabber.capturePng({key: monitor[key] for key in ("left", "top", "width", "height")})
+                finally:
+                    grabber.close()
+            else:
+                shot = sct.grab(monitor)
+                png = mss.tools.to_png(shot.rgb, shot.size)
         self.screenSnapshot = png
         return {key: monitor[key] for key in ("left", "top", "width", "height")}
 
@@ -692,6 +701,8 @@ class TriviaApp:
         starters, headers = self.cfg["promptStarters"], self.cfg["promptHeaders"]
         lastError = None
         nextTick = time.monotonic()
+        readings = []  # recent OCR reads of the prompt; a prompt is used once two of them agree
+        lastReading = None
         try:
             while not self.stopEvent.is_set():
                 try:
@@ -712,12 +723,22 @@ class TriviaApp:
                         text = normalizeOcrText(selectPromptLines(lines, headers, starters, self.cfg["ignoreText"]))
                         if text != self.state["ocrText"]:
                             self._update(ocrText=text)
-                        prompt = extractPrompt(text, starters, headers, self.cfg["requireStarter"])
-                        if prompt and self._isNewPrompt(prompt):
-                            self.lastOcrPrompt = prompt
-                            self.submitPrompt(
-                                prompt, "ocr", {"changedAt": frame.capturedAt, "ocrDoneAt": ocrDoneAt}
-                            )
+                        lastReading = extractPrompt(text, starters, headers, self.cfg["requireStarter"])
+                        if lastReading and not readings:
+                            firstSeenAt = frame.capturedAt
+                    else:
+                        ocrDoneAt = time.time()  # same pixels: same reading as last time
+                    readings = (readings + [lastReading])[-4:]
+                    if not any(readings):
+                        readings = []
+                    # Animated pixel fonts make single reads unreliable ("Name a part" for "Name a part
+                    # of the face"), so wait until two reads agree, and only ever move to a fuller read.
+                    prompt = stablePrompt(readings)
+                    if prompt and self._isNewPrompt(prompt):
+                        self.lastOcrPrompt = prompt
+                        self.submitPrompt(
+                            prompt, "ocr", {"changedAt": firstSeenAt if readings else frame.capturedAt, "ocrDoneAt": ocrDoneAt}
+                        )
                     lastError = None
                 except Exception as e:  # one bad frame must not stop the loop
                     if str(e) != lastError:
