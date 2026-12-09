@@ -307,3 +307,8 @@ def test_a_year_ending_the_prompt_is_kept_but_a_timer_is_not():
 def test_long_jinxed_prompts_are_kept():
     prompt = "Name a current or former member of a band or music group with 1M+ monthly listeners on Spotify"
     assert extractPrompt(prompt, STARTERS) == prompt
+
+
+def test_symbols_are_not_words():
+    assert extractPrompt("Name & details", STARTERS) is None
+    assert extractPrompt("Name a fruit", STARTERS) == "Name a fruit"
