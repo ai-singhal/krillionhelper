@@ -312,3 +312,20 @@ def test_long_jinxed_prompts_are_kept():
 def test_symbols_are_not_words():
     assert extractPrompt("Name & details", STARTERS) is None
     assert extractPrompt("Name a fruit", STARTERS) == "Name a fruit"
+
+
+def test_front_app_is_the_frontmost_normal_window_at_the_point():
+    from krillionhelper.screen.frontWindow import frontAppAt
+
+    def window(app, x, y, w, h, layer=0):
+        return {"kCGWindowOwnerName": app, "kCGWindowLayer": layer,
+                "kCGWindowBounds": {"X": x, "Y": y, "Width": w, "Height": h}}
+
+    windows = [  # front to back
+        window("Window Server", 0, 0, 1512, 33, layer=25),
+        window("Messages", 0, 100, 500, 500),
+        window("Google Chrome", 0, 34, 1512, 886),
+    ]
+    assert frontAppAt(250, 300, windows) == "Messages"
+    assert frontAppAt(900, 300, windows) == "Google Chrome"
+    assert frontAppAt(900, 10, windows) is None  # only the menu bar there

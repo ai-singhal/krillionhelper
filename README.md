@@ -39,7 +39,7 @@ On the page, click **Areas** and pick both areas (3-second countdown so you can 
 1. **Prompt card**: a tight box around the prompt (on Puffer Party, the `CATEGORY N` line and the prompt). Read every 0.3s for answers.
 2. **Whole game window**: used to follow turns and see what other players type.
 
-Keep the answers page and your terminal outside both boxes.
+Keep the answers page and your terminal outside both boxes. On macOS, both areas are read only while a browser window is in front there (`gameApps` in config.json), so a chat app or terminal over the game is never read as prompts or stored.
 
 Options: `--port N`, `--config PATH`, `--provider auto|anthropic|openai`, `--daily`, `--recalibrate` (open the page in area selection), `--overlay-calibration` (pick the prompt area with a full-screen overlay instead), `--no-watch` (manual prompts only), `--no-open` (don't open the browser).
 
