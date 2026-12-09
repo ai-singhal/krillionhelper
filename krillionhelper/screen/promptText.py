@@ -18,6 +18,7 @@ STARTER_FIXES = {"narne": "name", "nane": "name", "narme": "name", "nme": "name"
 # Pixel fonts (Jinxed) often read the N of "Name" as M or H: "Mame car", "Hame Car".
 STARTER_LOOKALIKE = re.compile(r"^[nmh][ao](?:m|rn|n)[ec]$", re.IGNORECASE)
 DIGIT_IN_WORD = {"0": "o", "1": "l", "5": "s"}
+TRAILING_YEAR = re.compile(r"\b(?:in|of|since|before|after|from|by|until|to|during|than)\s+(?:1[5-9]\d\d|20\d\d)$", re.IGNORECASE)
 TRAILING_NOISE = re.compile(
     r"(\s+(\d{1,2}:\d{2}|\d+\s*(s|sec|secs|pts|points)?|x\d+|\d+/\d+))+$", re.IGNORECASE
 )
@@ -167,7 +168,9 @@ def extractPrompt(text, starters, headers=(), requireStarter=True):
     end = re.search(r"[?!]", prompt)
     if end:
         prompt = prompt[: end.end()]
-    prompt = TRAILING_NOISE.sub("", prompt).strip(EDGE_JUNK)
+    if not TRAILING_YEAR.search(prompt):  # "released in theaters in 2026" keeps its year
+        prompt = TRAILING_NOISE.sub("", prompt)
+    prompt = prompt.strip(EDGE_JUNK)
     if not minWords <= len(prompt.split()) <= MAX_PROMPT_WORDS or len(prompt) > MAX_PROMPT_CHARS:
         return None
     return prompt[0].upper() + prompt[1:]
