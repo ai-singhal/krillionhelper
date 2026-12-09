@@ -252,3 +252,23 @@ def test_counts_read_as_letters_become_numbers():
     assert normalizeOcrText(["Name the SO rich"]) == "Name the 50 rich"
     assert normalizeOcrText(["Name a US state"]) == "Name a US state"
     assert normalizeOcrText(["Name the BIG apple"]) == "Name the BIG apple"
+
+
+def test_steady_prompt_switches_only_for_fuller_or_clearly_winning_reads():
+    from types import SimpleNamespace
+
+    from krillionhelper.app import TriviaApp
+    from krillionhelper.screen.promptText import coreKey, isFullerRead
+
+    current = "Name a country reached the semi-finals of the men's World Cup"
+    fuller = "Name a country that has reached the semi-finals of the men's World Cup"
+    noisy = "Name a country that the semi-finals of men's World Cup cursed"
+    assert isFullerRead(current, fuller) and not isFullerRead(fuller, current)
+
+    app = SimpleNamespace(lastOcrPrompt=current, state={"prompt": current})
+    isNew = lambda prompt, recent, newRound=False: TriviaApp._isNewPrompt(app, prompt, newRound, recent)
+    assert isNew(fuller, [coreKey(fuller)] * 2)  # a fuller read always wins
+    mixed = [coreKey(current), coreKey(noisy)] * 5
+    assert not isNew(noisy, mixed)  # two reads alternating: keep what is shown
+    assert isNew(noisy, [coreKey(noisy)] * 8 + [coreKey(current)] * 2)  # the screen really changed
+    assert isNew("Name a country", [], newRound=True)  # a new round's prompt, even if shorter

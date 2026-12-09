@@ -239,6 +239,14 @@ def isSamePrompt(a, b):
     return all(wa == wb or SequenceMatcher(None, wa, wb).ratio() >= 0.75 for wa, wb in zip(wordsA, wordsB))
 
 
+def isFullerRead(current, new):
+    """`new` is `current` with words added: a fuller read of the same prompt."""
+    if not current or not new:
+        return False
+    a, b = coreKey(current).split(), coreKey(new).split()
+    return len(b) > len(a) and _wordsWithin(a, b)
+
+
 def _wordsWithin(short, full):
     """Every word of `short` appears in `full`, in order; a word may be cut off ("tha" for "thank")."""
     rest = iter(full)
