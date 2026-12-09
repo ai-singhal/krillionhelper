@@ -1,5 +1,6 @@
 """Watch loop, prompt lifecycle and shared display state."""
 
+import collections
 import json
 import threading
 import time
@@ -24,7 +25,8 @@ from .game.tracker import GameTracker, normalizeGuess
 from .screen.capture import RegionWatcher, ScreencaptureGrabber, useScreencapture
 from .screen.ocr import createOcrEngine
 from .screen.promptText import (
-    coreKey, extractPrompt, isNearDuplicate, isSamePrompt, normalizeOcrText, promptKey, selectPromptLines, stablePrompt,
+    coreKey, extractPrompt, isFullerRead, isNearDuplicate, isSamePrompt, normalizeOcrText, promptKey, selectPromptLines,
+    stablePrompt,
 )
 
 CACHE_PATH = PROJECT_DIR / "answers.sqlite3"
@@ -707,6 +709,7 @@ class TriviaApp:
         seenAt = {}  # prompt (coreKey) -> capture time it was first read
         lastPromptAt = 0.0  # capture time of the last read that had a prompt
         newRound = True  # no prompt on screen for a while: the next one starts a round
+        recent = collections.deque(maxlen=10)  # coreKey of each of the last ~3s of reads (None: no prompt)
         try:
             while not self.stopEvent.is_set():
                 try:
@@ -736,6 +739,7 @@ class TriviaApp:
                     readings = (readings + [lastReading])[-4:]
                     if not any(readings):
                         readings = []
+                    recent.append(coreKey(lastReading) if lastReading else None)
                     if lastReading:
                         if frame.capturedAt - lastPromptAt > ROUND_BREAK_S:
                             newRound = True
@@ -744,7 +748,7 @@ class TriviaApp:
                     # of the face"), so wait until two reads agree, and only ever move to a fuller read.
                     prompt = stablePrompt(readings)
                     if prompt:
-                        if self._isNewPrompt(prompt, newRound):
+                        if self._isNewPrompt(prompt, newRound, recent):
                             self.lastOcrPrompt = prompt
                             self.submitPrompt(
                                 prompt, "ocr", {"changedAt": seenAt.get(coreKey(prompt), frame.capturedAt), "ocrDoneAt": ocrDoneAt}
@@ -767,10 +771,14 @@ class TriviaApp:
             if watcher:
                 watcher.close()
 
-    def _isNewPrompt(self, prompt, newRound=False):
+    def _isNewPrompt(self, prompt, newRound=False, recent=()):
         """Within a round, shorter or garbled reads of the prompt on screen are the same prompt. After a
         break with no prompt on screen, only the identical prompt is: a new round's "Name a superhero"
-        is not last round's "Name a superhero named after an animal"."""
+        is not last round's "Name a superhero named after an animal".
+
+        Every switch refetches and reshuffles the answers, so within a round a different read wins only
+        if it is a fuller read of the current prompt, or clearly the most common read of the last ~3s
+        (recent: coreKeys of those reads). Blurry rounds otherwise flip between two noisy reads."""
         same = sameWords if newRound else isSamePrompt
         if same(self.lastOcrPrompt, prompt):
             return False
@@ -778,6 +786,11 @@ class TriviaApp:
             # Already showing it (typed manually, or same as last round).
             self.lastOcrPrompt = prompt
             return False
+        current = self.lastOcrPrompt
+        if not newRound and current and not isFullerRead(current, prompt):
+            votes = collections.Counter(recent)
+            if votes[coreKey(prompt)] <= votes[coreKey(current)] + 1:
+                return False
         return True
 
 
