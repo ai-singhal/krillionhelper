@@ -76,8 +76,15 @@ def selectPromptLines(lines, headers=(), starters=(), ignore=()):
             if line.top <= previous.top:
                 continue  # something to the side on the same row
             break
-        if not 0.6 <= line.height / first.height <= 1.6 or abs(line.left - first.left) > 3 * first.height:
-            continue  # different text style or column; keep looking for the next prompt line
+        if abs(line.left - first.left) > 3 * first.height:
+            continue  # different column; keep looking for the next prompt line
+        if not 0.6 <= line.height / first.height <= 1.6:
+            # A smaller qualifier right under the prompt is part of it: Jinxed shows
+            # "Name a geometry term" with "(not a shape)" below in small type.
+            if line.text.lstrip().startswith("(") and line.height / first.height >= 0.3:
+                block.append(line)
+                break
+            continue  # different text style; keep looking for the next prompt line
         block.append(line)
     return anchor + [line.text for line in block]
 
