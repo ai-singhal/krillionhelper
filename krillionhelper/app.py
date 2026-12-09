@@ -5,11 +5,14 @@ import threading
 import time
 import traceback
 
-import anthropic
 import mss
 import mss.tools
 
-from .answers import AnswerError, AnswerGenerator, makeClient
+from .answers import AnswerError, AnswerGenerator
+from .providers import (
+    NAMES, Clients, completeText, describeApiError, errorProvider, hasKey, isAccountError, isApiError,
+    otherProvider, providerFor,
+)
 from .constraints import failedRules, parseConstraints
 from .jev import JevRanker, rankKey
 from .lookup import DailySheet, tieredAnswers
@@ -17,7 +20,7 @@ from .colors import inkColor
 from .rarity import frequencyRarity
 from .cache import AnswerCache
 from .capture import RegionWatcher
-from .config import DEFAULT_CONFIG_PATH, PROJECT_DIR, saveConfig
+from .config import DEFAULT_CONFIG_PATH, PROJECT_DIR, modelsFor, pickProvider, saveConfig
 from .ocr import createOcrEngine
 from .textnorm import extractPrompt, isNearDuplicate, isSamePrompt, normalizeOcrText, promptKey, selectPromptLines
 from .tracker import GameTracker, normalizeGuess
@@ -44,30 +47,25 @@ class TriviaApp:
         self.generation = 0
         self.lastOcrPrompt = None
         self.lastApiUseAt = 0.0
+        self.needsWarm = True  # first warm-up also checks the account can spend
         self.cache = AnswerCache(CACHE_PATH)
         self.tracker = GameTracker(GAME_DB_PATH, cfg["trackIgnoreBottom"], cfg.get("playerName"))
         if cfg.get("playerName"):
             self.tracker.knownPlayers.add(cfg["playerName"].lower())
-        self.client = None
-        self.daily = None  # set in daily mode, once the client exists
+        self.daily = None  # set in daily mode
         self.jev = JevRanker(cfg["jevModel"]) if cfg.get("rerank") else None
         if self.jev and not self.jev.enabled:
             print("[jev] TYPESAFE_API_KEY not set: ranking by the model's own order", flush=True)
             self.jev = None
         # Ask for spares: answers other players take, or the checker rejects, get replaced from these.
         self.candidateCount = cfg["answerCount"] + cfg["spareAnswers"]
-        client = self.client = makeClient()  # one connection pool for every model
+        self.clients = Clients()  # one connection pool per API, shared by every model
+        self.providerLock = threading.Lock()
+        self.deadProviders = set()  # providers whose account failed (no credits, key rejected)
+        self.provider = pickProvider(cfg, hasKey)
+        self._buildModels()
         if cfg.get("mode") == "daily":
-            self.daily = DailySheet(client, GAME_DB_PATH, cfg["learnModel"])
-        self.generator = AnswerGenerator(
-            cfg["model"], self.candidateCount, cfg["thinking"], cfg["effort"], cfg["fastMode"], client=client
-        )
-        # On prompts with a spelling rule, Opus thinks first and is slow; a fast model streams
-        # rule-checked answers right away and the main model fills the remaining slots.
-        ruleModel = cfg.get("ruleModel")
-        self.ruleGenerator = (
-            AnswerGenerator(ruleModel, self.candidateCount, client=client) if ruleModel and ruleModel != cfg["model"] else None
-        )
+            self.daily = DailySheet(self.clients, GAME_DB_PATH, self.models["learnModel"])
         self.state = {
             "id": 0,
             "prompt": "",
@@ -80,7 +78,8 @@ class TriviaApp:
             "latency": None,
             "ocrEngine": None,
             "ocrText": "",
-            "model": cfg["model"],
+            "model": self.generator.model,
+            "provider": self.provider,
             "hasRegion": bool(cfg.get("region")),
             "appVersion": str(time.time()),  # pages reload themselves when this changes
             "hasGameRegion": bool(cfg.get("gameRegion")),
@@ -94,6 +93,52 @@ class TriviaApp:
             "sheet": None,  # daily mode: {"status", "source", "date"}
             "lookup": None,  # daily mode: this prompt's published answers [[answer, tier], ...]
         }
+
+    # ---------- models and providers ----------
+
+    def _buildModels(self):
+        self.models = models = modelsFor(self.cfg, self.provider, self.deadProviders)
+        self.generator = AnswerGenerator(
+            models["model"], self.candidateCount, self.cfg["thinking"], models["effort"], self.cfg["fastMode"],
+            client=self.clients.forModel(models["model"]),
+        )
+        # On prompts with a spelling rule, the main model thinks first and is slow; a fast model streams
+        # rule-checked answers right away and the main model fills the remaining slots.
+        ruleModel = models["ruleModel"]
+        self.ruleGenerator = (
+            AnswerGenerator(ruleModel, self.candidateCount, fastMode=self.cfg["fastMode"] and providerFor(ruleModel) == "openai",
+                            client=self.clients.forModel(ruleModel))
+            if ruleModel else None
+        )
+        if self.daily:
+            self.daily.model = models["learnModel"]
+        backup = f", backup {ruleModel}" if ruleModel else ""
+        print(f"[models] {NAMES[self.provider]}: {models['model']} (effort {models['effort']}){backup}", flush=True)
+
+    def _failover(self, error):
+        """The account behind `error` can't be used. Switch to the other provider if its key is set.
+        True if answers should be asked for again (now, or already, on a working provider)."""
+        failed = errorProvider(error)
+        with self.providerLock:
+            if failed != self.provider:
+                return failed in self.deadProviders  # already switched away from it: ask again
+            alternative = otherProvider(failed)
+            if not self.cfg.get("failover", True) or not hasKey(alternative) or alternative in self.deadProviders:
+                return False
+            self.deadProviders.add(failed)
+            self.provider = alternative
+            self._buildModels()
+        print(f"[models] {describeApiError(error)}. Switched to {NAMES[alternative]}.", flush=True)
+        with self.lock:
+            self.state.update(model=self.generator.model, provider=self.provider)
+        self.needsWarm = True  # the keep-warm loop checks the new account within 5s
+        return True
+
+    def _warmAll(self):
+        """Warm every answer model; the first time this also checks the account can spend."""
+        for generator in (self.generator, self.ruleGenerator):
+            if generator:
+                generator.warmUp()
 
     # ---------- state ----------
 
@@ -130,14 +175,20 @@ class TriviaApp:
 
     def _keepWarm(self):
         while not self.stopEvent.is_set():
-            if time.time() - self.lastApiUseAt >= KEEP_WARM_SECONDS:
+            if self.needsWarm or time.time() - self.lastApiUseAt >= KEEP_WARM_SECONDS:
+                self.needsWarm = False
                 try:
-                    self.generator.warmUp()
+                    self._warmAll()
                     self.lastApiUseAt = time.time()
                     if self.state["status"] == "error" and not self.state["prompt"]:
                         self._update(status="waiting", error=None)
-                except anthropic.APIError as e:
-                    self._update(status="error", error=f"API check failed: {describeApiError(e)}")
+                except Exception as e:
+                    if isAccountError(e) and self._failover(e):
+                        continue  # check the new provider right away
+                    message = describeApiError(e) if isApiError(e) else f"{type(e).__name__}: {e}"
+                    self._update(status="error", error=f"API check failed: {message}")
+                    print(f"[models] API check failed: {message}", flush=True)
+                    self.lastApiUseAt = time.time()  # don't hammer a failing API every 5s
             self.stopEvent.wait(5)
 
     # ---------- prompts ----------
@@ -201,8 +252,9 @@ class TriviaApp:
         if prompt:
             self.submitPrompt(prompt, source, force=True)
 
-    def _generate(self, generation, prompt, key, source, timing):
+    def _generate(self, generation, prompt, key, source, timing, retried=False):
         count = self.candidateCount
+        generator, ruleGenerator = self.generator, self.ruleGenerator  # stay on these even if a failover swaps them
         notes = self._learningNotes(prompt)
         # Each answer's rank: Jev's calibrated validity and rarity once scored, until then an estimate
         # from its position in its model's rarest-first list. Proven answers ("bank") stay on top.
@@ -310,12 +362,12 @@ class TriviaApp:
 
         def consumeMain():
             try:
-                for answer in self.generator.stream(prompt, cancelled, firstToken, notes):
+                for answer in generator.stream(prompt, cancelled, firstToken, notes):
                     mainStarted.set()
-                    show([answer], self.generator.model)
+                    show([answer], generator.model)
             except Exception as e:  # reported below if nothing at all came back
                 errors.append(e)
-                if not isinstance(e, (AnswerError, anthropic.APIError)):
+                if not isinstance(e, AnswerError) and not isApiError(e):
                     traceback.print_exc()
             finally:
                 mainStarted.set()
@@ -325,31 +377,31 @@ class TriviaApp:
             deadline = timing["requestAt"] + hedgeDelay
             live = hedgeDelay == 0
             try:
-                for answer in self.ruleGenerator.stream(prompt, lambda: cancelled() or (not live and mainHasAnswers()), firstToken, notes):
+                for answer in ruleGenerator.stream(prompt, lambda: cancelled() or (not live and mainHasAnswers()), firstToken, notes):
                     if live:
-                        show([answer], self.ruleGenerator.model)
+                        show([answer], ruleGenerator.model)
                     elif time.time() >= deadline:
                         live = True
-                        show(held + [answer], self.ruleGenerator.model)
+                        show(held + [answer], ruleGenerator.model)
                         held = []
                     else:
                         held.append(answer)
                 if held and not live:
                     # The backup finished before the deadline: show its answers then, unless the main model is on screen.
                     if not mainStarted.wait(max(0.0, deadline - time.time())) or not mainHasAnswers():
-                        show(held, self.ruleGenerator.model)
+                        show(held, ruleGenerator.model)
             except Exception as e:
                 errors.append(e)
 
         def mainHasAnswers():
-            return timing.get("firstModel") == self.generator.model
+            return timing.get("firstModel") == generator.model
 
         timing["requestAt"] = time.time()
         self.lastApiUseAt = timing["requestAt"]
         gold = self.tracker.goldAnswers(prompt)
         if gold:
             show(gold, "bank")  # answers that already worked for you here, unused by others
-        workers = [consumeMain] + ([consumeBackup] if self.ruleGenerator else [])
+        workers = [consumeMain] + ([consumeBackup] if ruleGenerator else [])
         threads = [threading.Thread(target=work, daemon=True) for work in workers]
         ranker = threading.Thread(target=rerankWithJev, daemon=True) if self.jev else None
         if ranker:
@@ -368,7 +420,9 @@ class TriviaApp:
             return
         if not answers and errors:
             e = errors[0]
-            message = describeApiError(e) if isinstance(e, anthropic.APIError) else str(e)
+            if not retried and isAccountError(e) and self._failover(e):
+                return self._generate(generation, prompt, key, source, timing, retried=True)
+            message = describeApiError(e) if isApiError(e) else str(e)
             return self._fail(generation, message)
         for e in errors:
             print(f"[answers] {type(e).__name__}: {e}", flush=True)
@@ -381,7 +435,7 @@ class TriviaApp:
         self.publish(data)
         if answers:  # narrow categories can legitimately have fewer than answerCount
             try:
-                self.cache.put(key, prompt, answers, self.cfg["model"])
+                self.cache.put(key, prompt, answers, generator.model)
             except Exception as e:  # a cache problem must never stop tracking and logging
                 print(f"[cache] write failed: {e}", flush=True)
             if dropped:
@@ -421,14 +475,18 @@ class TriviaApp:
     def _loadSheet(self):
         self._update(sheet={"status": "loading"})
         print("[daily] fetching today's answer sheet...", flush=True)
-        try:
-            sheet = self.daily.load()
-        except Exception as e:
-            print(f"[daily] couldn't fetch the sheet: {e}", flush=True)
-            sheet = None
+        sheet = None
+        for attempt in range(2):
+            try:
+                sheet = self.daily.load()
+                break
+            except Exception as e:
+                if attempt == 0 and isAccountError(e) and self._failover(e):
+                    continue  # self.daily.model now points at the other provider
+                print(f"[daily] couldn't fetch the sheet: {describeApiError(e) if isApiError(e) else e}", flush=True)
         if not sheet:
             self._update(sheet={"status": "missing"})
-            print("[daily] no sheet found for today; using Claude's answers only", flush=True)
+            print("[daily] no sheet found for today; using the model's answers only", flush=True)
             return
         print(f"[daily] sheet for {sheet.get('date')} from {sheet.get('source')}: {len(sheet.get('prompts', []))} prompts", flush=True)
         with self.lock:
@@ -582,13 +640,18 @@ class TriviaApp:
                 if abs(count - basedOn) < DISTILL_EVERY_LABELS or time.time() - lastRun < DISTILL_MIN_SECONDS:
                     continue
                 lastRun = time.time()
-                rules = distillRules(self.client, self.cfg["learnModel"], *self.tracker.distillExamples())
+                rules = distillRules(self.clients, self.models["learnModel"], *self.tracker.distillExamples())
                 if rules:
                     self.tracker.saveInsights(rules, count)
                     self._update(insights=rules)
                     print(f"[learn] rules updated from {count} labels:\n{rules}", flush=True)
-            except anthropic.APIError as e:
+            except Exception as e:
+                if not isApiError(e):
+                    traceback.print_exc()
+                    continue
                 print(f"[learn] rules update failed: {describeApiError(e)}", flush=True)
+                if isAccountError(e):
+                    self._failover(e)
             except Exception:
                 traceback.print_exc()
 
@@ -694,7 +757,7 @@ Rules:
 - At most 8 short lines, one rule per line, no preamble."""
 
 
-def distillRules(client, model, verdicts, attempts):
+def distillRules(clients, model, verdicts, attempts):
     if not verdicts and not attempts:
         return None
     lines = ["Verdicts on the player's answers (prompt | answer | verdict | how we know; 'rejected' from the game means 'no echo' or 'already said'):"]
@@ -702,17 +765,7 @@ def distillRules(client, model, verdicts, attempts):
     lines += ["", "Other players' attempts (final = the turn moved on after it, so it was most likely accepted; "
               "abandoned = typed in full and then replaced, so it was likely rejected):"]
     lines += [f"{p} | {t} | {o}" for p, t, o in attempts]
-    response = client.messages.create(
-        model=model,
-        max_tokens=8000,
-        output_config={"effort": "medium"},
-        system=DISTILL_SYSTEM,
-        messages=[{"role": "user", "content": "\n".join(lines)}],
-    )
-    if response.stop_reason == "refusal":
-        return None
-    text = "".join(b.text for b in response.content if b.type == "text").strip()
-    return text or None
+    return completeText(clients, model, DISTILL_SYSTEM, "\n".join(lines), effort="medium")
 
 
 def latencySummary(timing):
@@ -728,17 +781,3 @@ def latencySummary(timing):
         "allAnswersMs": ms("doneAt", "changedAt"),
     }
     return {k: v for k, v in summary.items() if v is not None}
-
-
-def describeApiError(error):
-    if isinstance(error, anthropic.AuthenticationError):
-        return "ANTHROPIC_API_KEY was rejected (401)"
-    if isinstance(error, anthropic.NotFoundError):
-        return "Model not found (404). Check \"model\" in config.json"
-    if isinstance(error, anthropic.RateLimitError):
-        return "Rate limited (429). Try again in a moment"
-    if isinstance(error, anthropic.APIStatusError):
-        return f"API error {error.status_code}: {error.message}"
-    if isinstance(error, anthropic.APIConnectionError):
-        return "Can't reach the Anthropic API (network)"
-    return str(error)

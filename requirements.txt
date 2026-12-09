@@ -1,4 +1,6 @@
 anthropic
+# OpenAI models (optional: set OPENAI_API_KEY to use them)
+openai
 mss
 numpy
 # Word-frequency rarity (how Krillion scores many prompts)

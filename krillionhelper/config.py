@@ -19,16 +19,20 @@ DEFAULTS = {
     # Ignore the bottom part of the game window when looking for guesses (your own typing box).
     "trackIgnoreBottom": 0.22,
     "port": 8765,
-    # Benchmarked 2026-11-22 (tools/modelBench.py): Opus 5.5 at low effort in fast mode had the
-    # fewest wrong answers (1 of 181) at ~0.7s to the first answer; Haiku 5.5 was 0.4s with 6 of 162 wrong.
-    "model": "claude-opus-5-5",
-    "effort": "low",
+    # Which API answers: "anthropic", "openai", or "auto" (Anthropic if ANTHROPIC_API_KEY is set,
+    # otherwise OpenAI). "auto" model settings below take that provider's preset (PROVIDER_PRESETS).
+    "provider": "auto",
+    # If the provider's account can't be used (no credits, key rejected) and the other provider's
+    # key is set, switch to the other provider's preset and keep going.
+    "failover": True,
+    "model": "auto",
+    "effort": "auto",
     "fastMode": True,
     # Backup model, started together with the main one. Its answers are shown when the main model
     # has no answer yet after hedgeAfterMs, and right away on prompts with a spelling rule
     # ("three letters", "starts with B"), where the main model thinks first and takes 2-6s.
     # The main model's answers fill the remaining slots. Set ruleModel to null to turn this off.
-    "ruleModel": "claude-haiku-5-5",
+    "ruleModel": "auto",
     "hedgeAfterMs": 600,
     # Rerank answers with TypeSafe's Jev decision model (needs TYPESAFE_API_KEY): rarest answers
     # the checker likely accepts go first. Validity AUC 0.90 against judged answers (2026-11-22).
@@ -38,7 +42,7 @@ DEFAULTS = {
     "dropBelowValidity": 0.1,
     "jevModel": "jev-latest",
     # Writes the learned checker rules from accumulated verdicts (in the background, not per prompt).
-    "learnModel": "claude-opus-5-5",
+    "learnModel": "auto",
     # Thinking off keeps time-to-first-answer low. Opus 5.5 can't turn it off; low effort keeps it short.
     "thinking": False,
     "answerCount": 30,
@@ -60,9 +64,72 @@ DEFAULTS = {
     # Lines containing any of these are never a prompt (game instructions, this app's own page).
     "ignoreText": [
         "pass the puffer", "OCR missed it", "Screen text:", "first answer", "Watching the screen",
-        "Asking Claude", "Streaming", "Taken:", "learned:", "Monitor event", "Apple Vision",
+        "Asking Claude", "Asking gpt", "Asking claude", "Streaming", "Taken:", "learned:", "Monitor event",
+        "Apple Vision",
     ],
 }
+
+MODEL_KEYS = ("model", "ruleModel", "learnModel")
+
+# What "auto" means for each provider.
+PROVIDER_PRESETS = {
+    # Benchmarked 2026-11-22 (tools/modelBench.py): Opus 5.5 at low effort in fast mode had the
+    # fewest wrong answers (1 of 181) at ~0.7s to the first answer; Haiku 5.5 was 0.4s with 6 of 162 wrong.
+    "anthropic": {
+        "model": "claude-opus-5-5",
+        "effort": "low",
+        "ruleModel": "claude-haiku-5-5",
+        "learnModel": "claude-opus-5-5",
+    },
+    # From public benchmarks (Artificial Analysis, 2026-12): GPT-6.2 Sol scores well above Luna and
+    # Terra on the Intelligence Index (41 even at low effort, vs 28 for Luna at max) and is faster
+    # than Astra, so it gives the rare-but-valid answers. Its lowest effort is "low" ("none" is
+    # refused). Luna streams about twice as fast (~120 tok/s), so it is the backup. Checked live
+    # 2026-12-08 with priority processing: Sol 0.7s to the first answer, Luna 0.4s.
+    "openai": {
+        "model": "gpt-6.2-sol",
+        "effort": "low",
+        "ruleModel": "gpt-6-luna",
+        "learnModel": "gpt-6.2-sol",
+    },
+}
+
+
+def pickProvider(cfg, hasKey):
+    """The provider to start with. `hasKey(provider)` says whether its API key is set."""
+    from .providers import providerFor
+
+    choice = cfg.get("provider") or "auto"
+    if choice in PROVIDER_PRESETS:
+        return choice
+    if cfg.get("model") not in (None, "auto"):
+        return providerFor(cfg["model"])
+    if hasKey("anthropic") or not hasKey("openai"):
+        return "anthropic"
+    return "openai"
+
+
+def modelsFor(cfg, provider, dead=()):
+    """{"model", "effort", "ruleModel", "learnModel"} for this provider. A model set by hand in
+    config.json is kept unless its provider is in `dead` (its account can't be used)."""
+    from .providers import providerFor
+
+    preset = PROVIDER_PRESETS[provider]
+    out = {}
+    for key in MODEL_KEYS:
+        value = cfg.get(key, "auto")
+        if key == "ruleModel" and not value:
+            out[key] = None  # backup turned off
+        elif value == "auto" or providerFor(value) in dead:
+            out[key] = preset[key]
+        else:
+            out[key] = value
+    if out["ruleModel"] == out["model"]:
+        out["ruleModel"] = None
+    effort = cfg.get("effort", "auto")
+    mainPreset = PROVIDER_PRESETS[providerFor(out["model"])]
+    out["effort"] = mainPreset["effort"] if effort in (None, "auto") else effort
+    return out
 
 
 def loadConfig(path=DEFAULT_CONFIG_PATH):

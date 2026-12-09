@@ -14,7 +14,7 @@ SHEET = {
 
 
 def sheet(tmp_path):
-    s = DailySheet(client=None, dbPath=tmp_path / "g.sqlite3")
+    s = DailySheet(clients=None, dbPath=tmp_path / "g.sqlite3")
     s.sheet = json.loads(json.dumps(SHEET))
     return s
 

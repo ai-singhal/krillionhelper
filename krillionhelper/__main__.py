@@ -1,4 +1,4 @@
-"""Entry point: python -m krillionhelper [--recalibrate] [--port N] [--config PATH]"""
+"""Entry point: python -m krillionhelper [--provider anthropic|openai] [--recalibrate] [--port N] [--config PATH]"""
 
 import argparse
 import os
@@ -6,18 +6,20 @@ import sys
 import webbrowser
 from pathlib import Path
 
-from .config import DEFAULT_CONFIG_PATH, PROJECT_DIR, loadConfig, saveConfig
+from .config import DEFAULT_CONFIG_PATH, PROJECT_DIR, loadConfig, modelsFor, pickProvider, saveConfig
+
+ENV_KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "TYPESAFE_API_KEY")
 
 
 def loadDotEnv():
-    """Fill ANTHROPIC_API_KEY / TYPESAFE_API_KEY from ./.env when they aren't set in the shell."""
+    """Fill the API keys from ./.env when they aren't set in the shell."""
     path = PROJECT_DIR / ".env"
     if not path.exists():
         return
     for line in path.read_text().splitlines():
         name, sep, value = line.strip().removeprefix("export ").partition("=")
         name = name.strip()
-        if sep and name in ("ANTHROPIC_API_KEY", "TYPESAFE_API_KEY") and not os.environ.get(name):
+        if sep and name in ENV_KEYS and not os.environ.get(name):
             os.environ[name] = value.strip().strip("'\"")
 
 
@@ -30,6 +32,8 @@ def main():
     parser.add_argument("--no-watch", action="store_true", help="don't watch the screen; manual prompts only")
     parser.add_argument("--no-open", action="store_true", help="don't open the browser")
     parser.add_argument("--daily", action="store_true", help="daily Krillion mode: look up today's published answers")
+    parser.add_argument("--provider", choices=["auto", "anthropic", "openai"],
+                        help="which API answers (default: config.json \"provider\", or auto: Anthropic if its key is set, else OpenAI)")
     args = parser.parse_args()
 
     # Daily mode keeps its own screen area and port, so it can run next to Puffer Party mode.
@@ -42,6 +46,8 @@ def main():
             cfg["port"] = 8766
     if args.port:
         cfg["port"] = args.port
+    if args.provider:
+        cfg["provider"] = args.provider
 
     if args.overlay_calibration:
         from .calibrate import selectRegion
@@ -53,8 +59,16 @@ def main():
             print(f"Saved region {region} to {configPath}", flush=True)
 
     loadDotEnv()
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        sys.exit("ANTHROPIC_API_KEY is not set. Export it, or put ANTHROPIC_API_KEY=... in .env next to config.json.")
+    from .providers import KEY_NAMES, hasKey, providerFor
+
+    provider = pickProvider(cfg, hasKey)
+    models = modelsFor(cfg, provider)
+    missing = sorted({KEY_NAMES[providerFor(models[k])] for k in ("model", "learnModel") if not hasKey(providerFor(models[k]))})
+    if missing:
+        sys.exit(
+            f"{' and '.join(missing)} not set. Put ANTHROPIC_API_KEY=... and/or OPENAI_API_KEY=... in .env next to "
+            "config.json (or export them), or pick the other provider with --provider."
+        )
 
     from .app import TriviaApp
     from .server import Broadcaster, createServer

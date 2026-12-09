@@ -348,7 +348,7 @@ function render(next) {
   };
   const goldKeys = new Set((state.gold || []).map(norm));
   // Daily mode: today's published answers first (One in a Krillion, Deep Cut, Rare, Schooler),
-  // then Claude's ranked list without duplicates.
+  // then the model's ranked list without duplicates.
   const tierOf = new Map();
   const published = ((state.lookup && state.lookup.answers) || []).filter(([a]) => !isGone(a));
   published.forEach(([a, tier]) => tierOf.set(norm(a), tier));
@@ -357,7 +357,7 @@ function render(next) {
 
   const labels = {
     waiting: state.hasRegion ? "Watching the screen" : "Pick the prompt area (Areas button)",
-    loading: state.answers.length ? `Streaming ${visible.length}/${state.answerCount}` : "Asking Claude…",
+    loading: state.answers.length ? `Streaming ${visible.length}/${state.answerCount}` : `Asking ${state.model || "the model"}…`,
     done: state.cached ? "Cached" : "Done",
     error: state.error || "Error",
   };
@@ -369,7 +369,7 @@ function render(next) {
     ? `first answer ${(lat.firstAnswerMs / 1000).toFixed(2)}s` + (lat.allAnswersMs != null ? ` · all ${(lat.allAnswersMs / 1000).toFixed(2)}s` : "")
     : "";
   $("latency").hidden = !$("latency").textContent;
-  $("engine").textContent = [state.source === "manual" ? "typed" : state.source ? "from screen" : "", state.ocrEngine].filter(Boolean).join(", ");
+  $("engine").textContent = [state.source === "manual" ? "typed" : state.source ? "from screen" : "", state.ocrEngine, state.model].filter(Boolean).join(", ");
   $("engine").hidden = !$("engine").textContent;
   const st = state.stats || {};
   $("learned").textContent = state.hasGameRegion || st.guesses || st.rejected
@@ -389,7 +389,7 @@ function render(next) {
   const krill = published.find(([, t]) => t === "ONE IN A KRILLION");
   $("sheet").innerHTML = state.mode !== "daily" ? "" :
     sheet.status === "loading" ? "Fetching today's answer sheet…" :
-    sheet.status === "missing" ? "No published answer sheet found for today: showing Claude's answers" :
+    sheet.status === "missing" ? "No published answer sheet found for today: showing the model's answers" :
     sheet.status === "ready" ? (state.lookup
       ? `Today's sheet (${escapeHtml(host)}): One in a Krillion = <b>${escapeHtml(krill ? krill[0] : "?")}</b>`
       : `Today's sheet (${escapeHtml(host)}) loaded; this prompt isn't on it`) : "";

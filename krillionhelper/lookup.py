@@ -1,9 +1,9 @@
 """Daily mode: look up today's published Krillion answer sheet.
 
 Answer sites (GameRant, The Word Finder, ...) publish each day's 7 prompts with answers grouped
-by rarity tier, including the "One in a Krillion" answer. Claude finds and reads today's sheet
-with its web search and web fetch tools (about 20s, once a day); every prompt read from the
-screen is then matched against it instantly.
+by rarity tier, including the "One in a Krillion" answer. The learn model (Claude or an OpenAI
+model) finds and reads today's sheet with web search (about 20-40s, once a day); every prompt read
+from the screen is then matched against it instantly.
 """
 
 import datetime
@@ -14,6 +14,7 @@ import threading
 import time
 from difflib import SequenceMatcher
 
+from .providers import completeText
 from .textnorm import promptKey
 
 TIERS = [("krillion", "ONE IN A KRILLION"), ("deepCut", "DEEP CUT"), ("rare", "RARE"), ("schooler", "SCHOOLER")]
@@ -22,15 +23,11 @@ REQUEST = """Today is {long}. Find today's Krillion daily puzzle answers. Answer
 
 Return JSON: {{"date": "YYYY-MM-DD", "source": "url", "prompts": [{{"prompt": "...", "krillion": ["..."], "deepCut": ["..."], "rare": ["..."], "schooler": ["..."]}}]}}
 Only include what the page actually lists for {iso}. If you can't find today's sheet, return {{"date": null, "prompts": []}}. Never guess answers."""
-TOOLS = [
-    {"type": "web_search_20260209", "name": "web_search", "max_uses": 4},
-    {"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 4},
-]
 
 
 class DailySheet:
-    def __init__(self, client, dbPath, model="claude-opus-5-5"):
-        self.client = client
+    def __init__(self, clients, dbPath, model="claude-opus-5-5"):
+        self.clients = clients
         self.model = model
         self.lock = threading.Lock()
         self.db = sqlite3.connect(str(dbPath), check_same_thread=False)
@@ -60,20 +57,11 @@ class DailySheet:
         return self.sheet
 
     def _fetch(self, date):
-        messages = [{"role": "user", "content": REQUEST.format(long=f"{date:%B} {date.day}, {date.year}", iso=date.isoformat())}]
-        response = None
-        for _ in range(4):  # a long server-tool turn can pause; send it back to continue
-            # Searching and reading a page takes 20-40s: longer than the answer client's timeout.
-            response = self.client.with_options(timeout=120.0, max_retries=1).messages.create(
-                model=self.model, max_tokens=16000, system=SYSTEM, tools=TOOLS,
-                output_config={"effort": "low"}, messages=messages,
-            )
-            if response.stop_reason != "pause_turn":
-                break
-            messages.append({"role": "assistant", "content": response.content})
-        if response is None or response.stop_reason == "refusal":
+        request = REQUEST.format(long=f"{date:%B} {date.day}, {date.year}", iso=date.isoformat())
+        # Searching and reading a page takes 20-40s: longer than the answer client's timeout.
+        text = completeText(self.clients, self.model, SYSTEM, request, effort="low", maxTokens=16000, timeout=180.0, tools="web")
+        if not text:
             return None
-        text = "".join(b.text for b in response.content if b.type == "text")
         match = re.search(r"\{.*\}", text, re.S)
         try:
             return json.loads(match.group(0)) if match else None
