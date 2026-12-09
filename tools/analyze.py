@@ -11,13 +11,13 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from krillionhelper.tracker import normalizeGuess  # noqa: E402
+from krillionhelper.game.tracker import normalizeGuess  # noqa: E402
 
 DB = Path(__file__).resolve().parent.parent / "game.sqlite3"
 
 
 def main():
-    from krillionhelper.tracker import GameTracker
+    from krillionhelper.game.tracker import GameTracker
 
     GameTracker(DB)  # creates any tables added since the database was made
     db = sqlite3.connect(DB)

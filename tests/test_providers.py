@@ -10,10 +10,10 @@ except ImportError:
     import httpx
 
 from krillionhelper import app as appModule
-from krillionhelper import providers
-from krillionhelper.answers import AnswerError, AnswerGenerator
+from krillionhelper.answers import providers
+from krillionhelper.answers.generator import AnswerError, AnswerGenerator
 from krillionhelper.config import DEFAULTS, PROVIDER_PRESETS, loadConfig, modelsFor, pickProvider
-from krillionhelper.providers import adaptOpenAiOptions, describeApiError, isAccountError, openAiOptions, providerFor
+from krillionhelper.answers.providers import adaptOpenAiOptions, describeApiError, isAccountError, openAiOptions, providerFor
 
 
 def statusError(cls, status, body):

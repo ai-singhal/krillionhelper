@@ -1,5 +1,5 @@
-from krillionhelper.ocr.line import OcrLine as L
-from krillionhelper.tracker import GameTracker, normalizeGuess, samePlayer
+from krillionhelper.screen.ocr.line import OcrLine as L
+from krillionhelper.game.tracker import GameTracker, normalizeGuess, samePlayer
 
 PROMPT = "Name a piece of bedding"
 HUD = [
@@ -101,7 +101,7 @@ def test_feedback_and_learning(tmp_path):
 def test_helpers():
     assert normalizeGuess("Pumpkins!") == normalizeGuess("pumpkin")
     assert samePlayer("kiwi", "kiwii") and samePlayer("kiwi", "kiwl") and not samePlayer("kiwi", "otter")
-    from krillionhelper.tracker import isContinuation
+    from krillionhelper.game.tracker import isContinuation
 
     assert isContinuation("pil", "pillow") and isContinuation("pillw", "pillow") and not isContinuation("mattress", "pil")
 
@@ -121,7 +121,7 @@ def test_game_verdict_lines_hide_and_label_your_answers(tmp_path):
 
 
 def test_hearts_prefix_is_stripped_from_the_answer_box():
-    from krillionhelper.tracker import cleanGuessText
+    from krillionhelper.game.tracker import cleanGuessText
 
     assert cleanGuessText("·2 turnstile") == "turnstile" and cleanGuessText("÷2 tack") == "tack"
     assert cleanGuessText("1243") == "1243"
@@ -182,7 +182,7 @@ def test_tier_read_from_answer_color_and_colors_learned_from_tier_text(tmp_path)
 
 
 def test_color_helpers():
-    from krillionhelper.colors import DEFAULT_TIER_COLORS, isPlainText, tierForColor
+    from krillionhelper.game.colors import DEFAULT_TIER_COLORS, isPlainText, tierForColor
 
     assert isPlainText((245, 245, 245)) and not isPlainText((80, 150, 255))
     assert tierForColor((240, 190, 60), DEFAULT_TIER_COLORS) == "ONE IN A KRILLION"

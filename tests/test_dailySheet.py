@@ -1,6 +1,6 @@
 import json
 
-from krillionhelper.lookup import DailySheet, tieredAnswers
+from krillionhelper.answers.dailySheet import DailySheet, tieredAnswers
 
 SHEET = {
     "date": "2026-11-22",

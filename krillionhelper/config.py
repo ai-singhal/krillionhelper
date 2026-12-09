@@ -98,7 +98,7 @@ PROVIDER_PRESETS = {
 
 def pickProvider(cfg, hasKey):
     """The provider to start with. `hasKey(provider)` says whether its API key is set."""
-    from .providers import providerFor
+    from .answers.providers import providerFor
 
     choice = cfg.get("provider") or "auto"
     if choice in PROVIDER_PRESETS:
@@ -113,7 +113,7 @@ def pickProvider(cfg, hasKey):
 def modelsFor(cfg, provider, dead=()):
     """{"model", "effort", "ruleModel", "learnModel"} for this provider. A model set by hand in
     config.json is kept unless its provider is in `dead` (its account can't be used)."""
-    from .providers import providerFor
+    from .answers.providers import providerFor
 
     preset = PROVIDER_PRESETS[provider]
     out = {}

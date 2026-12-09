@@ -21,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from krillionhelper.config import DEFAULTS  # noqa: E402
-from krillionhelper.textnorm import isSamePrompt  # noqa: E402
+from krillionhelper.screen.promptText import isSamePrompt  # noqa: E402
 
 WINDOW = {"left": 60, "top": 140, "width": 680, "height": 210}
 PANEL = (24, 20, 656, 190)  # panel box inside the window (x0, y0, x1, y1), like the game's prompt card
