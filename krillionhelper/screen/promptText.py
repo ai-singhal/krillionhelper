@@ -110,12 +110,14 @@ def normalizeOcrText(lines):
     text = re.sub(r"\b[A-Za-z]*[015][A-Za-z015]*\b", _fixDigitsInWord, text)
     text = COUNT_LOOKALIKE.sub(_fixCount, text)
     text = re.sub(r"(?<=[A-Za-z])- (?=[a-z])", "-", text)  # hyphen split by a line wrap: "three- letter"
+    text = DOUBLED_WORD.sub(r"\1", text)  # "starts with with" (not names like "Duran Duran")
     text = re.sub(r"\s+([,.!?;:])", r"\1", text)
     text = re.sub(r"([!?,;:])\1+", r"\1", text)
     text = re.sub(r"\s+", " ", text)
     return text.strip(EDGE_JUNK + ".")
 
 
+DOUBLED_WORD = re.compile(r"\b(a|an|the|of|in|on|at|to|by|for|from|with|and|or|that|is)(?:\s+\1)+\b", re.IGNORECASE)
 # "the ZO most populous" is "the 20 most populous": a count read as look-alike capitals.
 COUNT_LOOKALIKE = re.compile(r"\b(the|top|first|last)\s+([ZOISBl0-9]*[ZOISBl][ZOISBl0-9]*)\b(?=\s+[a-z])")
 COUNT_DIGITS = str.maketrans("ZOISBl", "201581")

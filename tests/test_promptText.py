@@ -281,3 +281,14 @@ def test_a_hyphen_split_by_a_line_wrap_is_rejoined():
     assert prompt == "Name a three-letter currency code (USD...)"
     assert [rule for rule, _ in parseConstraints(prompt)] == ["letters == 3"]
     assert normalizeOcrText(["Name a word - Jinxed"]) == "Name a word - Jinxed"
+
+
+def test_small_words_doubled_by_ocr_are_collapsed():
+    from krillionhelper.answers.constraints import parseConstraints
+
+    prompt = normalizeOcrText(['Name a word that starts with with "kn"'])
+    assert prompt == 'Name a word that starts with "kn"'
+    assert [rule for rule, _ in parseConstraints(prompt)] == ["starts with 'kn'"]
+    assert normalizeOcrText(["Name a a part of the face"]) == "Name a part of the face"
+    assert normalizeOcrText(["Name a Duran Duran song"]) == "Name a Duran Duran song"
+    assert normalizeOcrText(["Name an island near Bora Bora"]) == "Name an island near Bora Bora"
