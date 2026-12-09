@@ -302,3 +302,8 @@ def test_a_year_ending_the_prompt_is_kept_but_a_timer_is_not():
     )
     assert extractPrompt("Name a fruit 23", STARTERS) == "Name a fruit"
     assert extractPrompt("Name a country in Europe 15s", STARTERS) == "Name a country in Europe"
+
+
+def test_long_jinxed_prompts_are_kept():
+    prompt = "Name a current or former member of a band or music group with 1M+ monthly listeners on Spotify"
+    assert extractPrompt(prompt, STARTERS) == prompt
