@@ -15,3 +15,8 @@ tests/harness_config.json
 __pycache__/
 .pytest_cache/
 .DS_Store
+
+# Packaging output
+build/
+dist/
+*.egg-info/

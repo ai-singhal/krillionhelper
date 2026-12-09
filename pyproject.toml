@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "krillionhelper"
+version = "0.3.0"
+description = "Reads category prompts from word games on your screen and shows the rarest answers still likely to be accepted."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+# Keep in sync with requirements.txt (setup.sh installs from that file).
+dependencies = [
+    "anthropic",
+    "openai",
+    "mss",
+    "numpy",
+    "wordfreq",
+    "pyobjc-framework-Vision; sys_platform == 'darwin'",
+    "pyobjc-framework-Quartz; sys_platform == 'darwin'",
+    "rapidocr-onnxruntime; sys_platform != 'darwin'",
+]
+
+[project.optional-dependencies]
+# Keep in sync with requirements-dev.txt.
+dev = ["pytest", "pyflakes", "pillow"]
+
+[project.scripts]
+krillionhelper = "krillionhelper.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["krillionhelper*"]
+
+[tool.setuptools.package-data]
+"krillionhelper.web" = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
