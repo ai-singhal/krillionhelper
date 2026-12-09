@@ -264,6 +264,7 @@ def test_steady_prompt_switches_only_for_fuller_or_clearly_winning_reads():
     fuller = "Name a country that has reached the semi-finals of the men's World Cup"
     noisy = "Name a country that the semi-finals of men's World Cup cursed"
     assert isFullerRead(current, fuller) and not isFullerRead(fuller, current)
+    assert isFullerRead("Name a frui vegetable starts wil", "Name fruit or vegetable that starts with S")
 
     app = SimpleNamespace(lastOcrPrompt=current, state={"prompt": current})
     isNew = lambda prompt, recent, newRound=False: TriviaApp._isNewPrompt(app, prompt, newRound, recent)

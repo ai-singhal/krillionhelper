@@ -247,7 +247,10 @@ def isFullerRead(current, new):
     if not current or not new:
         return False
     a, b = coreKey(current).split(), coreKey(new).split()
-    return len(b) > len(a) and _wordsWithin(a, b)
+    if len(b) <= len(a):
+        return False
+    # A cut-off read often ends in a garbled word ("starts wil" for "starts with S").
+    return _wordsWithin(a, b) or (len(a) >= 3 and _wordsWithin(a[:-1], b))
 
 
 def _wordsWithin(short, full):
