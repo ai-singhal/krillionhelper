@@ -171,7 +171,8 @@ def extractPrompt(text, starters, headers=(), requireStarter=True):
     if not TRAILING_YEAR.search(prompt):  # "released in theaters in 2026" keeps its year
         prompt = TRAILING_NOISE.sub("", prompt)
     prompt = prompt.strip(EDGE_JUNK)
-    if not minWords <= len(prompt.split()) <= MAX_PROMPT_WORDS or len(prompt) > MAX_PROMPT_CHARS:
+    words = [word for word in prompt.split() if re.search(r"[A-Za-z0-9]", word)]  # "Name & details" is 2 words
+    if not minWords <= len(words) <= MAX_PROMPT_WORDS or len(prompt) > MAX_PROMPT_CHARS:
         return None
     return prompt[0].upper() + prompt[1:]
 
