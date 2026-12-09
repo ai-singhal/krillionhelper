@@ -15,6 +15,8 @@ PUNCT_MAP = str.maketrans(
 EDGE_JUNK = " \t_~*•·|=+#^`-:;,"
 # Common OCR misreads of the first word of a prompt.
 STARTER_FIXES = {"narne": "name", "nane": "name", "narme": "name", "nme": "name", "namne": "name", "nam": "name"}
+# Pixel fonts (Jinxed) often read the N of "Name" as M or H: "Mame car", "Hame Car".
+STARTER_LOOKALIKE = re.compile(r"^[nmh][ao](?:m|rn|n)[ec]$", re.IGNORECASE)
 DIGIT_IN_WORD = {"0": "o", "1": "l", "5": "s"}
 TRAILING_NOISE = re.compile(
     r"(\s+(\d{1,2}:\d{2}|\d+\s*(s|sec|secs|pts|points)?|x\d+|\d+/\d+))+$", re.IGNORECASE
@@ -72,7 +74,8 @@ def selectPromptLines(lines, headers=(), starters=(), ignore=()):
     for line in lines[lines.index(first) + 1 :]:
         previous = block[-1]
         gap = line.top - (previous.top + previous.height)
-        if line.top <= previous.top or gap > 0.9 * first.height:
+        # Wrapped prompt lines sit about half a line apart; animated pixel fonts wobble a bit more.
+        if line.top <= previous.top or gap > 1.2 * first.height:
             if line.top <= previous.top:
                 continue  # something to the side on the same row
             break
@@ -161,7 +164,8 @@ def _lastHeader(text, headers):
 
 def _fixStarter(text):
     first, sep, rest = text.partition(" ")
-    fixed = STARTER_FIXES.get(first.lower().strip(EDGE_JUNK))
+    word = first.lower().strip(EDGE_JUNK)
+    fixed = STARTER_FIXES.get(word) or ("name" if STARTER_LOOKALIKE.match(word) else None)
     return fixed.capitalize() + sep + rest if fixed else text
 
 
@@ -172,11 +176,32 @@ def promptKey(prompt):
     return re.sub(r"\s+", " ", text).strip()
 
 
+ARTICLES = {"a", "an", "the"}
+
+
+def coreKey(prompt):
+    """promptKey without articles: OCR drops or doubles small pixel-font words ("Name a a part", "Name part")."""
+    return " ".join(word for word in promptKey(prompt).split() if word not in ARTICLES)
+
+
+def stablePrompt(readings):
+    """The prompt the recent OCR reads agree on: one read at least twice (ignoring articles and
+    case), the most complete such read if several, the latest on a tie. None until two agree.
+    readings: recent extractPrompt results, oldest first (None for reads without a prompt)."""
+    keys = [coreKey(r) if r else None for r in readings]
+    counts = {}
+    for key in keys:
+        if key:
+            counts[key] = counts.get(key, 0) + 1
+    agreed = [(len(key), i, r) for i, (r, key) in enumerate(zip(readings, keys)) if key and counts[key] >= 2]
+    return max(agreed)[2] if agreed else None
+
+
 def isSamePrompt(a, b):
     """True when two prompts differ only by OCR noise, not by meaning."""
     if not a or not b:
         return False
-    keyA, keyB = promptKey(a), promptKey(b)
+    keyA, keyB = coreKey(a), coreKey(b)
     if keyA == keyB:
         return True
     if keyB.startswith(keyA):
