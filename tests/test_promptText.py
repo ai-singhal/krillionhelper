@@ -225,3 +225,10 @@ def test_jinxed_toast_under_the_prompt_is_not_part_of_it():
     ]
     selected = selectPromptLines(lines, DEFAULTS["promptHeaders"], STARTERS, DEFAULTS["ignoreText"])
     assert extractPrompt(normalizeOcrText(selected), STARTERS) == "Name superhero named after an animal"
+
+
+def test_quoted_past_prompts_on_the_summary_screen_are_ignored():
+    from krillionhelper.ocr.line import OcrLine
+
+    lines = [OcrLine('"Name a country"', 20, 300, 100), OcrLine("Next game in 2s", 14, 340, 100)]
+    assert selectPromptLines(lines, DEFAULTS["promptHeaders"], STARTERS, DEFAULTS["ignoreText"]) == []
