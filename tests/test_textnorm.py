@@ -162,3 +162,29 @@ def test_unknown_words_get_no_rarity_signal():
     from krillionhelper.rarity import frequencyRarity
 
     assert frequencyRarity("Hotstenia") is None  # never seen: maybe a typo, not "rarest"
+
+
+def test_jinxed_prompt_keeps_its_small_qualifier_line():
+    from krillionhelper.ocr.line import OcrLine
+
+    # Positions from a real Jinxed round (game window at 1x): header, big pixel-font prompt,
+    # small qualifier, timer, answer box, hint and player names.
+    lines = [
+        OcrLine("ROUND 4 OF 5 · MATH & NUMBERS", 10, 132, 108),
+        OcrLine("Name a geometry term", 26, 154, 106),
+        OcrLine("(not a shape)", 11, 189, 107),
+        OcrLine("27", 14, 218, 618),
+        OcrLine("Your answer", 16, 262, 122),
+        OcrLine("BREW", 12, 266, 580),
+        OcrLine("Type an answer and hit Brew", 12, 316, 108),
+        OcrLine("Sashvi", 9, 438, 128),
+    ]
+    selected = selectPromptLines(lines, DEFAULTS["promptHeaders"], STARTERS, DEFAULTS["ignoreText"])
+    assert extractPrompt(normalizeOcrText(selected), STARTERS) == "Name a geometry term (not a shape)"
+
+
+def test_small_text_that_is_not_a_qualifier_stays_out():
+    from krillionhelper.ocr.line import OcrLine
+
+    lines = [OcrLine("Name a fruit", 26, 154, 106), OcrLine("Type an answer and hit Brew", 11, 189, 107)]
+    assert selectPromptLines(lines, (), STARTERS) == ["Name a fruit"]
