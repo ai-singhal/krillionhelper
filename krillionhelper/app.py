@@ -23,6 +23,7 @@ from .config import DEFAULT_CONFIG_PATH, PROJECT_DIR, modelsFor, pickProvider, s
 from .game.colors import inkColor
 from .game.tracker import GameTracker, normalizeGuess
 from .screen.capture import RegionWatcher, ScreencaptureGrabber, useScreencapture
+from .screen.frontWindow import FrontWindowCheck
 from .screen.ocr import createOcrEngine
 from .screen.promptText import (
     coreKey, extractPrompt, isFullerRead, isNearDuplicate, isSamePrompt, normalizeOcrText, promptKey, selectPromptLines,
@@ -561,6 +562,7 @@ class TriviaApp:
         """Read the whole game window every half second and record guesses, turns and players left."""
         ocr, watcher, watcherVersion = self.trackOcr, None, -1
         starters, headers = self.cfg["promptStarters"], self.cfg["promptHeaders"]
+        gameInFront = FrontWindowCheck(self.cfg.get("gameApps"))
         while not self.stopEvent.is_set():
             try:
                 if watcherVersion != self.regionVersion:
@@ -572,6 +574,9 @@ class TriviaApp:
                     watcherVersion = self.regionVersion
                 if watcher is None:
                     self.stopEvent.wait(1)
+                    continue
+                if not gameInFront.ok(self.cfg.get("gameRegion")):
+                    self.stopEvent.wait(TRACK_INTERVAL_SECONDS)  # another app covers the game: don't read or store it
                     continue
                 frame = watcher.grab()
                 if watcher.changed(frame):
@@ -710,6 +715,7 @@ class TriviaApp:
         lastPromptAt = 0.0  # capture time of the last read that had a prompt
         newRound = True  # no prompt on screen for a while: the next one starts a round
         recent = collections.deque(maxlen=10)  # coreKey of each of the last ~3s of reads (None: no prompt)
+        gameInFront = FrontWindowCheck(self.cfg.get("gameApps"))
         try:
             while not self.stopEvent.is_set():
                 try:
@@ -724,7 +730,10 @@ class TriviaApp:
                         self.stopEvent.wait(0.3)  # no region yet: pick one on the page
                         continue
                     frame = watcher.grab()
-                    if watcher.changed(frame):
+                    if not gameInFront.ok(self.cfg.get("region")):
+                        lastReading = None  # another app covers the game: its text is not a prompt
+                        ocrDoneAt = time.time()
+                    elif watcher.changed(frame):
                         lines = ocr.recognize(frame)
                         ocrDoneAt = time.time()
                         text = normalizeOcrText(selectPromptLines(lines, headers, starters, self.cfg["ignoreText"]))

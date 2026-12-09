@@ -62,6 +62,12 @@ DEFAULTS = {
     # Without a header, a prompt must start with one of these. Keep this list short: looser
     # words ("give", "say") match ordinary chat text if another window covers the region.
     "promptStarters": ["name"],
+    # Read the prompt area only while one of these apps' windows is in front there (macOS), so
+    # Messages, Slack or a terminal over the game can't become prompts. [] reads whatever is there.
+    "gameApps": [
+        "Google Chrome", "Safari", "Arc", "Firefox", "Brave Browser", "Microsoft Edge",
+        "Opera", "Vivaldi", "Chromium", "Orion", "Comet", "Dia", "Zen",
+    ],
     # Lines containing any of these are never a prompt (game instructions, this app's own page).
     "ignoreText": [
         "pass the puffer", "OCR missed it", "Screen text:", "first answer", "Watching the screen",
