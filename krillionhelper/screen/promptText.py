@@ -30,9 +30,9 @@ UI_LINE = re.compile(
     r"|\bjinx|your\s*answer|get\s*ready|time'?s\s*up|tap\s*to\s*skip|next\s*round|say\s*something",
     re.IGNORECASE,
 )
-MAX_PROMPT_CHARS = 120
+MAX_PROMPT_CHARS = 160
 QUOTED = re.compile(r"^\s*[\"“”'‘’]")
-MAX_PROMPT_WORDS = 14  # real category prompts are short; long text is something else on screen
+MAX_PROMPT_WORDS = 24  # Jinxed prompts run to ~20 words; longer text is something else on screen
 
 
 def selectPromptLines(lines, headers=(), starters=(), ignore=()):
