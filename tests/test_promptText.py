@@ -293,3 +293,12 @@ def test_small_words_doubled_by_ocr_are_collapsed():
     assert normalizeOcrText(["Name a a part of the face"]) == "Name a part of the face"
     assert normalizeOcrText(["Name a Duran Duran song"]) == "Name a Duran Duran song"
     assert normalizeOcrText(["Name an island near Bora Bora"]) == "Name an island near Bora Bora"
+
+
+def test_a_year_ending_the_prompt_is_kept_but_a_timer_is_not():
+    lines = ["Name an actor who played a", "protagonist in a movie", "released in theaters in", "2026"]
+    assert extractPrompt(normalizeOcrText(lines), STARTERS) == (
+        "Name an actor who played a protagonist in a movie released in theaters in 2026"
+    )
+    assert extractPrompt("Name a fruit 23", STARTERS) == "Name a fruit"
+    assert extractPrompt("Name a country in Europe 15s", STARTERS) == "Name a country in Europe"
