@@ -24,7 +24,7 @@ from .game.tracker import GameTracker, normalizeGuess
 from .screen.capture import RegionWatcher, ScreencaptureGrabber, useScreencapture
 from .screen.ocr import createOcrEngine
 from .screen.promptText import (
-    extractPrompt, isNearDuplicate, isSamePrompt, normalizeOcrText, promptKey, selectPromptLines, stablePrompt,
+    coreKey, extractPrompt, isNearDuplicate, isSamePrompt, normalizeOcrText, promptKey, selectPromptLines, stablePrompt,
 )
 
 CACHE_PATH = PROJECT_DIR / "answers.sqlite3"
@@ -703,6 +703,7 @@ class TriviaApp:
         nextTick = time.monotonic()
         readings = []  # recent OCR reads of the prompt; a prompt is used once two of them agree
         lastReading = None
+        seenAt = {}  # prompt (coreKey) -> capture time it was first read
         try:
             while not self.stopEvent.is_set():
                 try:
@@ -724,8 +725,9 @@ class TriviaApp:
                         if text != self.state["ocrText"]:
                             self._update(ocrText=text)
                         lastReading = extractPrompt(text, starters, headers, self.cfg["requireStarter"])
-                        if lastReading and not readings:
-                            firstSeenAt = frame.capturedAt
+                        # Latency counts from when this prompt first appeared, not an earlier screen's.
+                        if lastReading and coreKey(lastReading) not in seenAt:
+                            seenAt[coreKey(lastReading)] = frame.capturedAt
                     else:
                         ocrDoneAt = time.time()  # same pixels: same reading as last time
                     readings = (readings + [lastReading])[-4:]
@@ -737,8 +739,10 @@ class TriviaApp:
                     if prompt and self._isNewPrompt(prompt):
                         self.lastOcrPrompt = prompt
                         self.submitPrompt(
-                            prompt, "ocr", {"changedAt": firstSeenAt if readings else frame.capturedAt, "ocrDoneAt": ocrDoneAt}
+                            prompt, "ocr", {"changedAt": seenAt.get(coreKey(prompt), frame.capturedAt), "ocrDoneAt": ocrDoneAt}
                         )
+                    if len(seenAt) > 50:
+                        seenAt.clear()
                     lastError = None
                 except Exception as e:  # one bad frame must not stop the loop
                     if str(e) != lastError:

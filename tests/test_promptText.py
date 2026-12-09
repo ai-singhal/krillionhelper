@@ -212,3 +212,16 @@ def test_stable_prompt_waits_for_two_agreeing_reads_and_prefers_the_fullest():
     assert isSamePrompt("Name part of the face", "Name a a part of the face")
     assert isSamePrompt("Name a part of the face", "Name a part")  # a truncated read never replaces a fuller one
     assert not isSamePrompt("Name a part", "Name a part of the face")  # but a fuller read replaces a truncated one
+
+
+def test_jinxed_toast_under_the_prompt_is_not_part_of_it():
+    from krillionhelper.ocr.line import OcrLine
+
+    lines = [
+        OcrLine("ROUND 3 OF 5 • COMICS & SUPERHEROES • CURSED", 13, 158, 217),
+        OcrLine("Name superhero named", 30, 180, 90),
+        OcrLine("after an animal", 30, 218, 92),
+        OcrLine("You jinxed • Juanchito on Black Canary", 28, 256, 95),
+    ]
+    selected = selectPromptLines(lines, DEFAULTS["promptHeaders"], STARTERS, DEFAULTS["ignoreText"])
+    assert extractPrompt(normalizeOcrText(selected), STARTERS) == "Name superhero named after an animal"
